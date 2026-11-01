@@ -116,6 +116,20 @@ toggleBtn.addEventListener('click', async () => {
   } as StartRecognitionRequest);
 });
 
+// This page runs its own test dictation, and its source is 'onboarding' rather than a tab,
+// so background's tabs.onRemoved safety net never applied to it. Closing or reloading it
+// mid-test used to leave the microphone open with nothing able to close it.
+window.addEventListener('pagehide', () => {
+  if (!isListening) return;
+  isListening = false;
+  updateMicButton();
+  try {
+    browser.runtime.sendMessage({ target: 'background', type: 'recognition:stop' } as StopRecognitionRequest);
+  } catch {
+    // Orphaned page (extension reloaded under it): no session of ours is left to stop.
+  }
+});
+
 browser.runtime.onMessage.addListener((message: unknown) => {
   if (!isExtensionMessage(message) || message.target !== 'client') return;
   if (!sourcesEqual(message.source, SOURCE)) return;

@@ -67,7 +67,11 @@ export default defineBackground(() => {
   // document would otherwise keep listening to a mic no one can see or stop.
   browser.tabs.onRemoved.addListener((tabId) => {
     if (activeSource?.kind === 'tab' && activeSource.tabId === tabId) {
-      const stopCommand: StopRecognitionCommand = { target: 'offscreen', type: 'recognition:stop' };
+      const stopCommand: StopRecognitionCommand = {
+        target: 'offscreen',
+        type: 'recognition:stop',
+        source: activeSource,
+      };
       browser.runtime.sendMessage(stopCommand).catch(() => {});
     }
   });
@@ -114,7 +118,28 @@ function deriveSource(sender: Browser.runtime.MessageSender): RecognitionSource 
   return null;
 }
 
+/**
+ * Relays reach offscreen in the order they were requested. `deliverToOffscreen` awaits
+ * (document creation, plus a settings read on start), so without this queue a stop issued
+ * moments after a start could overtake it — and offscreen would then open a session for a
+ * page that had already asked to end it, with nothing left to close the microphone.
+ */
+let relayQueue: Promise<unknown> = Promise.resolve();
+
 async function relayToOffscreen(
+  message: StartRecognitionRequest | StopRecognitionRequest,
+  source: RecognitionSource,
+): Promise<RecognitionSource> {
+  const mine = relayQueue.then(
+    () => deliverToOffscreen(message, source),
+    () => deliverToOffscreen(message, source),
+  );
+  // Keep the chain alive whatever this relay does, so one failure can't wedge the next.
+  relayQueue = mine.catch(() => {});
+  return mine;
+}
+
+async function deliverToOffscreen(
   message: StartRecognitionRequest | StopRecognitionRequest,
   source: RecognitionSource,
 ): Promise<RecognitionSource> {
@@ -134,7 +159,7 @@ async function relayToOffscreen(
       },
     };
   } else {
-    command = { target: 'offscreen', type: 'recognition:stop' };
+    command = { target: 'offscreen', type: 'recognition:stop', source };
   }
   await browser.runtime.sendMessage(command);
   return source;

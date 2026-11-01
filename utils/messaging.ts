@@ -64,6 +64,12 @@ export interface StartRecognitionCommand {
 export interface StopRecognitionCommand {
   target: 'offscreen';
   type: 'recognition:stop';
+  /**
+   * Who asked. Offscreen ignores a stop from anyone but the session's own owner, so a
+   * late stop from a page that has since been replaced cannot end a newer session.
+   * Absent only if the asker is unknown, which means "stop whatever is running".
+   */
+  source?: RecognitionSource;
 }
 
 export interface RecognitionStartedMessage {
@@ -135,10 +141,9 @@ export interface RecognitionEndedMessage {
    * Why the session ended, so the UI can explain it instead of just going quiet:
    * - 'user-stopped': the user (or their own tab) clicked stop.
    * - 'superseded': another tab started a new session; only one can run at a time.
-   * - 'tab-closed': the tab that owned the session was closed or navigated away.
    * Omitted for a plain natural end (e.g. after a fatal recognition error).
    */
-  reason?: 'user-stopped' | 'superseded' | 'tab-closed';
+  reason?: 'user-stopped' | 'superseded';
 }
 
 export type ExtensionMessage =

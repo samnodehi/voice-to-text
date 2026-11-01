@@ -237,10 +237,12 @@ async function startRecognition(lang: string, source: RecognitionSource, config:
   // UI stuck at "starting" forever with no error — which is exactly how a bug where this
   // function threw before emitting anything (offscreen has no chrome.storage access) hid
   // itself. Any unexpected throw now surfaces as a clean error + ended. See NOTES.md.
+  const myGeneration = ++setupGeneration;
   try {
-    await startRecognitionInner(lang, source, config);
+    await startRecognitionInner(myGeneration, lang, source, config);
   } catch (error) {
     console.error('[voice-to-text/offscreen] startRecognition threw', error);
+    if (myGeneration !== setupGeneration) return; // a newer start/stop owns the state now
     shouldBeListening = false;
     recognition = null;
     currentSource = null;
@@ -250,7 +252,12 @@ async function startRecognition(lang: string, source: RecognitionSource, config:
   }
 }
 
-async function startRecognitionInner(lang: string, source: RecognitionSource, config: OffscreenRunConfig) {
+async function startRecognitionInner(
+  myGeneration: number,
+  lang: string,
+  source: RecognitionSource,
+  config: OffscreenRunConfig,
+) {
   teardownCurrentRecognition();
 
   const Ctor = getRecognitionCtor();
@@ -269,10 +276,10 @@ async function startRecognitionInner(lang: string, source: RecognitionSource, co
     return;
   }
 
-  const myGeneration = ++setupGeneration;
   shouldBeListening = true;
   currentSource = source;
   lastErrorCode = null;
+  pendingStopReason = undefined; // a stop that never produced an onend must not label this session
   restartTimestamps = [];
   stats = {
     resultEvents: 0, finals: 0, interims: 0, restarts: 0, errors: [],
@@ -289,11 +296,15 @@ async function startRecognitionInner(lang: string, source: RecognitionSource, co
   const accumulator = createRecognitionAccumulator((raw) => processFinalTranscript(raw, processing));
 
   let stream: MediaStream;
+  const capture = navigator.mediaDevices.getUserMedia({ audio: true });
   try {
-    stream = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: true }), 8000, 'getUserMedia()');
+    stream = await withTimeout(capture, 8000, 'getUserMedia()');
   } catch (error) {
+    // withTimeout only stops *waiting*; the request itself may still succeed afterwards,
+    // and nothing else holds a reference to that stream. Release it when it lands.
+    capture.then((late) => late.getTracks().forEach((t) => t.stop()), () => {});
     console.error('[voice-to-text/offscreen] getUserMedia failed', error);
-    if (myGeneration !== setupGeneration) return;
+    if (myGeneration !== setupGeneration) return abandonSetup(source);
     shouldBeListening = false;
     currentSource = null;
     emit({
@@ -310,7 +321,7 @@ async function startRecognitionInner(lang: string, source: RecognitionSource, co
   if (myGeneration !== setupGeneration) {
     // Superseded while awaiting getUserMedia; release the track we just grabbed and bail.
     stream.getTracks().forEach((track) => track.stop());
-    return;
+    return abandonSetup(source);
   }
   audioStream = stream;
   const track = stream.getAudioTracks()[0];
@@ -354,9 +365,11 @@ async function startRecognitionInner(lang: string, source: RecognitionSource, co
   }
 
   if (myGeneration !== setupGeneration) {
-    // Superseded while awaiting on-device availability; release the track and bail.
-    stopAudioStream();
-    return;
+    // Superseded while awaiting on-device availability. Release *our* track by hand:
+    // stopAudioStream() closes whatever `audioStream` now points at and stops the level
+    // meter, which by this point may belong to the session that replaced us.
+    stream.getTracks().forEach((t) => t.stop());
+    return abandonSetup(source);
   }
 
   instance.onstart = () => {
@@ -412,7 +425,35 @@ async function startRecognitionInner(lang: string, source: RecognitionSource, co
     emit({ target: 'client', type: 'recognition:result', source, finalText, interimText: '' });
   };
 
+  /**
+   * The one place a session's life ends: release the microphone, record what happened, and
+   * tell the client exactly once. Reached from `onend` normally, and directly when the
+   * engine refuses to restart — in which case no `onend` is ever coming.
+   */
+  const finishSession = () => {
+    shouldBeListening = false;
+    recognition = null;
+    currentSource = null;
+    stopAudioStream();
+    console.info('[voice-to-text/offscreen] session ended', { reason: pendingStopReason ?? 'engine', ...stats });
+    emit({ target: 'client', type: 'recognition:ended', source, reason: pendingStopReason });
+    pendingStopReason = undefined;
+  };
+
+  /** Resume the same engine on the same track; false if it refused. */
+  const resume = () => {
+    try {
+      instance.start(track);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   instance.onend = () => {
+    // A superseded instance owns nothing any more: letting its late onend run would stop
+    // the live session's microphone and send a second 'ended' for it.
+    if (recognition !== instance) return;
     const isFatal = lastErrorCode !== null && FATAL_ERRORS.has(lastErrorCode);
     const trackStillLive = track.readyState === 'live';
     flushPendingInterim();
@@ -438,30 +479,33 @@ async function startRecognitionInner(lang: string, source: RecognitionSource, co
         segmentStartedAt = null;
         peakInterimLen = 0;
         silenceSince = null;
-        try {
-          instance.start(track);
-        } catch {
+        if (!resume()) {
           setTimeout(() => {
-            if (shouldBeListening) {
-              try {
-                instance.start(track);
-              } catch {
-                /* give up silently; the next user click will retry from scratch */
-              }
-            }
+            // Identity, not generation: a stop bumps `setupGeneration` as well, so a
+            // generation check here would skip the very cleanup this timer exists for. A
+            // newer *session* is what must be left alone, and that one has replaced
+            // `recognition` with its own instance.
+            if (recognition !== instance) return;
+            // Giving up silently here was the other way the microphone stayed open with
+            // nothing left to close it: no restart, no onend, and no 'ended' for anyone.
+            if (!shouldBeListening) return finishSession();
+            if (resume()) return;
+            console.warn('[voice-to-text/offscreen] recognition would not restart; ending session', stats);
+            emit({
+              target: 'client',
+              type: 'recognition:error',
+              source,
+              error: 'unknown',
+              message: 'Recognition could not be restarted.',
+            });
+            finishSession();
           }, 250);
         }
         return;
       }
     }
 
-    shouldBeListening = false;
-    recognition = null;
-    currentSource = null;
-    stopAudioStream();
-    console.info('[voice-to-text/offscreen] session ended', { reason: pendingStopReason ?? 'engine', ...stats });
-    emit({ target: 'client', type: 'recognition:ended', source, reason: pendingStopReason });
-    pendingStopReason = undefined;
+    finishSession();
   };
 
   startLevelMeter(stream, source, (level) => {
@@ -490,14 +534,29 @@ async function startRecognitionInner(lang: string, source: RecognitionSource, co
   });
 
   recognition = instance;
-  try {
-    instance.start(track);
-  } catch (error) {
-    console.error('[voice-to-text/offscreen] recognition.start(track) threw synchronously', error);
-  }
+  // Deliberately unguarded: a synchronous throw propagates to startRecognition's catch,
+  // which stops the stream and emits the error + 'ended' this session still owes its
+  // client. Swallowing it here left the microphone open and the UI stuck on "starting".
+  instance.start(track);
 }
 
-function stopRecognition() {
+/**
+ * A start that was abandoned between its awaits. Only a *stop* needs reporting: it leaves
+ * no session at all, so a client still showing "starting…" would wait for an end that
+ * never comes. A newer *start* emits its own started/ended pair for the same source, and
+ * must not be pre-empted by an end belonging to the request it replaced.
+ */
+function abandonSetup(source: RecognitionSource) {
+  if (shouldBeListening) return;
+  emit({ target: 'client', type: 'recognition:ended', source, reason: 'user-stopped' });
+}
+
+function stopRecognition(requester?: RecognitionSource) {
+  // Only the tab (or the onboarding page) that owns the session may end it. Without this,
+  // a stop sent by a page as it unloads could land on a session started in its place. The
+  // grain is the tab, not the frame or the document, which is as fine as `RecognitionSource`
+  // gets: two sessions from the same tab are indistinguishable here.
+  if (requester && currentSource && !sourcesEqual(requester, currentSource)) return;
   setupGeneration++;
   shouldBeListening = false;
   // Let the real onend handler fire so a single, consistent 'recognition:ended' + stream
@@ -514,7 +573,7 @@ browser.runtime.onMessage.addListener((message: unknown) => {
   if (message.type === 'recognition:start') {
     void startRecognition(message.lang, message.source, message.config);
   } else if (message.type === 'recognition:stop') {
-    stopRecognition();
+    stopRecognition(message.source);
   }
   return undefined;
 });

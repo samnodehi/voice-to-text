@@ -108,6 +108,12 @@ here. Microphone access is not a manifest permission either; it uses the standar
 - **Google Docs** — the Docs editor draws text on a `<canvas>` rather than into a real
   editable element, so the mic icon can't attach to it. Dictate into the popup and copy,
   or use it in any normal field elsewhere.
+- **Password fields** — neither the mic icon nor the keyboard shortcut will dictate into
+  one. Dictating a password would send it to the browser's speech engine, which is not a
+  trade anyone should make by accident.
+- **Navigating or reloading ends the session.** Dictation belongs to the page it started
+  on, so leaving that page stops it and releases the microphone rather than carrying on
+  invisibly.
 - **`chrome://` pages, the New Tab page, and the Chrome Web Store** — browsers forbid
   extensions from running on these pages, so the mic icon won't appear there (including
   Chrome's default new-tab search box).

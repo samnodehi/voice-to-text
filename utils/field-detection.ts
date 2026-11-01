@@ -6,8 +6,9 @@ const TEXT_INPUT_TYPES = new Set([
   'email',
   'url',
   'tel',
-  'password',
 ]);
+// 'password' is deliberately absent: offering to dictate a password would send it to the
+// browser's speech engine — in Chrome, to Google — for no benefit the user asked for.
 
 /**
  * Whether an element is something we can reasonably dictate into. Deliberately excludes

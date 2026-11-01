@@ -108,6 +108,10 @@ export default defineContentScript({
       name: 'voice-to-text-ui',
       position: 'inline',
       anchor: 'html',
+      // WXT defaults to an open root, which lets page script reach our controls and
+      // synthesise a click on the microphone — starting a recording the user never asked
+      // for, and reading the transcript out of our own popup. Closed keeps it ours.
+      mode: 'closed',
       onMount(container) {
         // Icon-first UI: buttons are glyphs with translated tooltips, so almost nothing
         // needs translating and the icons read the same in any language.
@@ -410,7 +414,13 @@ export default defineContentScript({
         sendStop();
         return;
       }
-      if (!activeField) return;
+      // Re-checked rather than trusted from focus time: a page can change an input's
+      // `type` after the icon is placed, and a field that has since become a password
+      // field must not be dictated into.
+      if (!isEditableField(activeField)) {
+        clearActiveField();
+        return;
+      }
 
       // Flip synchronously (before any await) so the focusout this click also triggers on
       // the field sees isListening=true already and keeps the UI up. The real confirmation
@@ -485,7 +495,12 @@ export default defineContentScript({
 
     function sendStop() {
       const stopRequest: StopRecognitionRequest = { target: 'background', type: 'recognition:stop' };
-      browser.runtime.sendMessage(stopRequest).catch(() => {});
+      try {
+        browser.runtime.sendMessage(stopRequest).catch(() => {});
+      } catch {
+        // An orphaned content script (extension reloaded or updated under us) throws
+        // synchronously instead of rejecting. There is no session of ours left to stop.
+      }
     }
 
     function onFocusIn(event: FocusEvent) {
@@ -510,7 +525,9 @@ export default defineContentScript({
         // is false for our own buttons (they live inside the shadow tree). Check the shadow
         // root itself — otherwise clicking our icon reads as "focus left" and tears the UI
         // down, which looked like "everything disappears on click".
-        if (ui.shadow.contains(active)) return;
+        // Our root is closed, so focus inside it retargets no further than the host and
+        // deepActiveElement() cannot descend past it: the host counts as "still us".
+        if (active === ui.shadowHost || ui.shadow.contains(active)) return;
         clearActiveField();
       });
     }
@@ -525,6 +542,26 @@ export default defineContentScript({
       }
       return el;
     }
+
+    // A tab that navigates or reloads takes its content script with it — but not the
+    // offscreen document, which went on holding the microphone for a page that no longer
+    // existed. Only the frame that owns the session speaks up, and it resets its own state
+    // too, so a page brought back from the back/forward cache doesn't return still showing
+    // "recording" for a session that ended while it was frozen.
+    window.addEventListener('pagehide', () => {
+      if (!isListening) return;
+      sendStop();
+      isListening = false;
+      mySource = null;
+      // Otherwise a language switch that was mid-flight when the page froze would restart
+      // dictation by itself on the next session's end.
+      pendingRestart = false;
+      // Deliberately dropped rather than reset: reset() writes to the field, and touching
+      // the page while it unloads runs the host's input handlers for no benefit.
+      fieldWriter = null;
+      updateIconVisualState();
+      if (isMounted) hidePopup();
+    });
 
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
