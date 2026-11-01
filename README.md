@@ -76,6 +76,7 @@ auto-saves:
 | **Theme** | Auto (match system), light, or dark. |
 | **Text insertion** | Type into the field only, no popup (default) · type into the field + live popup · popup-only. |
 | **Spoken punctuation** | Turn "period"/"نقطه"/… into real punctuation. |
+| **Automatic punctuation** | Ask the engine to punctuate from your pauses. Experimental, off by default, and not verified for Persian. |
 | **Per-site** | Disable the mic icon on the current site (toolbar popup). |
 
 ## Privacy

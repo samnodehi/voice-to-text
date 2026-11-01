@@ -75,9 +75,9 @@ Great for writing in Persian and other languages where typing is slower than spe
   | Permission | Justification to paste |
   | --- | --- |
   | `offscreen` | Manifest V3 service workers cannot hold a live microphone stream. The extension uses an offscreen document to run `getUserMedia` and the Web Speech API for the duration of dictation. |
-  | `storage` | Saves the user's own preferences (languages, theme, insertion mode, per-site on/off) locally with `chrome.storage.local`. No data leaves the device. |
+  | `storage` | Saves the user's own preferences (languages, theme, insertion mode, punctuation options, per-site on/off) and a flag that microphone access was already granted, locally with `chrome.storage.local`. No transcripts, no audio, and no data leaving the device. |
   | `activeTab` | The toolbar popup reads the active tab's hostname so the user can switch dictation off for that site. Granted only on user invocation, which is when that popup opens. |
-  | Content scripts on `<all_urls>` | The extension's whole purpose is dictating into any text field on any site, so its content script must be declared for all sites. It requests **no host permissions**: no page content is read, and nothing is transmitted anywhere. |
+  | Content scripts on `<all_urls>` | The extension's whole purpose is dictating into any text field on any site, so its content script must be declared for all sites. It requests **no host permissions**. The script reads only the field being dictated into, locally, so it can insert text at the caret; nothing is collected, stored, or transmitted. |
   | Microphone (`getUserMedia`) | Required to capture the user's speech for transcription. Requested once during onboarding; the mic is active only while dictating. |
 
 - **Data usage disclosures:** The extension itself collects **no** user data — check "does
@@ -88,8 +88,8 @@ Great for writing in Persian and other languages where typing is slower than spe
   > Permissions" warning at submission. That permission has since been removed entirely — it
   > turned out never to have been needed (see research-notes § 17) — so the flag should not
   > reappear. The content script is still declared for all sites, which is inherent to the
-  > product; if a reviewer asks, point at the privacy policy: nothing is read from the page
-  > and nothing is transmitted. The only audio leaving the machine is what **Chrome's own**
+  > product; if a reviewer asks, point at the privacy policy: the only thing read is the
+  > field the user is dictating into, and nothing is transmitted. The only audio leaving the machine is what **Chrome's own**
   > Web Speech API sends to Google, exactly as for any website using that API.
 
 - **Privacy policy URL** (repo is public — paste this):
@@ -115,15 +115,17 @@ Great for writing in Persian and other languages where typing is slower than spe
 
 ## Submission checklist
 
-First release (0.1.0) is done: developer account created, screenshots captured, privacy
-policy published, item submitted and **published on 10 July 2026**.
+Released so far: **0.1.0** on 10 July 2026, **0.1.1** on 12 September 2026, **0.1.2** on
+13 September 2026. The developer account, screenshots, promo tiles and privacy policy are
+all in place and are reused by every update.
 
-For each update:
+For each update, in order:
 
-- [x] `npm run zip` → `.output/voice-to-text-extension-<version>-chrome.zip`
+- [ ] `npm run zip` → `.output/voice-to-text-extension-<version>-chrome.zip`
+- [ ] If the permission set changed, refresh the justification table above **and the
+      "Permissions and why they exist" section of [PRIVACY.md](../PRIVACY.md)** — the store
+      links that file, so a stale permission list there is a published inaccuracy.
 - [ ] Dashboard → the item → **Package** → *Upload new package* → **Submit for review**
-- [ ] If the permission set changed since the published version, refresh the justifications
-      above (0.1.2 drops `host_permissions` and adds `activeTab`).
 
 > Uploading and submitting are yours to do — I can prepare the package and the copy, but not
 > publish on your behalf. Note Chrome refuses a new package while a previous one is still

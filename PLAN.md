@@ -35,7 +35,7 @@
 هدف: قبل از سرمایه‌گذاری روی UI کامل، مطمئن شویم هسته‌ی فنی (مجوز میکروفون → Offscreen Document → SpeechRecognition فارسی) واقعاً کار می‌کند و کیفیتش قابل قبول است.
 
 - [x] Scaffold پروژه با WXT + TypeScript (`vanilla` template)
-- [x] تنظیم `wxt.config.ts` (permissions: offscreen, storage) + i18n (`fa`/`en`)
+- [x] تنظیم `wxt.config.ts` (permissions: offscreen, storage — از ۰.۱.۲ به‌علاوهٔ `activeTab`) + i18n (`fa`/`en`)
 - [x] قرارداد پیام‌رسانی تایپ‌شده (`utils/messaging.ts`)
 - [x] `background.ts`: مدیریت چرخه‌ی عمر Offscreen Document + مسیریابی پیام
 - [x] `entrypoints/offscreen`: موتور SpeechRecognition (continuous، interim results، auto-restart، محافظت در برابر race condition، آماده برای on-device در آینده)

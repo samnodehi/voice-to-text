@@ -16,6 +16,32 @@
 
 ## باز — نیاز به پیگیری
 
+- **🔴 میکروفون در سه مسیر آزاد نمی‌شود (یافتهٔ ۱ نوامبر ۲۰۲۶، از بازخوانی کد — اجرا نشده).**
+  سیاست حریم خصوصی می‌گوید میکروفون «به‌محض توقف» آزاد می‌شود؛ این در توقف عادی درست است
+  (`onend` → `stopAudioStream()` → `track.stop()`، offscreen/main.ts:206-210) ولی در این سه حالت نه:
+  ۱. **navigate یا reload تب وسط دیکته.** تنها `tabs.onRemoved` سشن را می‌بندد (background.ts:68)؛
+     در content.ts هیچ `pagehide`/`beforeunload` نیست، پس content script می‌میرد ولی offscreen با
+     `shouldBeListening=true` به کارش ادامه می‌دهد و استریم باز می‌ماند.
+  ۲. **throw همزمان در `instance.start(track)`** (offscreen/main.ts:493-497) فقط `console.error` می‌شود؛
+     استریم بسته نمی‌شود و `ended` هم فرستاده نمی‌شود.
+  ۳. **timeout هشت‌ثانیه‌ای `getUserMedia`** (offscreen/main.ts:293) promise اصلی را رها می‌کند؛ اگر دیرتر
+     resolve شود، آن استریم هیچ‌جا stop نمی‌شود. (کم‌احتمال.)
+  **تا وقتی اصلاح نشود، جملهٔ PRIVACY.md دربارهٔ آزادشدن میکروفون در این حالت‌ها نادرست است.**
+  اصلاح پیشنهادی: یک handler `pagehide` در content.ts که `recognition:stop` بفرستد، + پاکسازی در هر دو
+  مسیر شکست offscreen. نیازمند انتشار ۰.۱.۳.
+
+- **🟠 shadow root باز است و کلیک آیکن `isTrusted` را بررسی نمی‌کند (استنباط از کد، اجرا نشده).**
+  `createShadowRootUi` بدون `mode` صدا زده می‌شود (content.ts:103) و پیش‌فرض WXT `"open"` است
+  (`node_modules/wxt/dist/utils/content-script-ui/shadow-root.mjs:31`). پس اسکریپت صفحه می‌تواند
+  `.vtt-icon` را پیدا کند و `.click()` بزند؛ `onIconClick` (content.ts:408) هیچ بررسی `event.isTrusted`
+  ندارد و اجازهٔ میکروفون از قبل برای origin افزونه داده شده. یعنی احتمالاً یک صفحهٔ مخرب می‌تواند بدون
+  اقدام کاربر دیکته را شروع کند و متن را از `transcriptEl` بخواند. **اول باید عملاً تأیید شود**؛ اگر درست
+  بود، `mode: 'closed'` + شرط `event.isTrusted` اصلاحِ کوچکی است.
+
+- **🟡 آیکن میکروفون روی فیلد password هم ظاهر می‌شود.** `'password'` در `TEXT_INPUT_TYPES` است
+  (utils/field-detection.ts:3-10). عملاً دعوت به دیکتهٔ رمز است و صدا به موتور مرورگر (در کروم: گوگل)
+  می‌رود. یک تصمیم محصولی است، نه باگ: پیشنهاد حذف `'password'` از آن فهرست.
+
 - **⚠️ «نقطه‌گذاری خودکار» عملاً تست نشده است.** در ۰.۱.۲ فرستادیم ولی در **همهٔ** جلسه‌های تست
   `autoPunctuation: "off"` بود، یعنی هیچ‌وقت روشنش نکردیم. پس نمی‌دانیم کروم `unspokenPunctuation` را
   برای فارسی پشتیبانی می‌کند یا نه. چون پیش‌فرض خاموش است، برای کسی مشکلی نمی‌سازد — ولی **ادعا هم
