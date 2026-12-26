@@ -23,3 +23,15 @@ export function isEditableField(el: Element | null): el is EditableField {
   if (el instanceof HTMLElement && el.isContentEditable) return true;
   return false;
 }
+
+/**
+ * The element that actually has focus. document.activeElement stops at the outermost shadow
+ * host, so recurse into shadow roots; a closed root (ours) reports as its host.
+ */
+export function deepActiveElement(): Element | null {
+  let el: Element | null = document.activeElement;
+  while (el?.shadowRoot?.activeElement) {
+    el = el.shadowRoot.activeElement;
+  }
+  return el;
+}

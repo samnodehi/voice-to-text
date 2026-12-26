@@ -1,11 +1,11 @@
 # Voice to Text
 
 **Free voice dictation in any text field, on any website.** Click into a text box,
-click the microphone that appears, and speak — your words are transcribed live into a
-small popup and typed straight into the field. 20+ languages, no account, no API key.
+click the microphone that appears, and speak — your words are typed straight into the
+field, with an optional live popup. 19 languages, no account, no API key.
 
 Built for high-quality **Persian (فارسی)** dictation, with first-class support for
-English and 18 other languages.
+English and 17 other languages.
 
 > **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/aajdooennnkpdbkhfiandgpoaonidlom)** — or build it from source (below).
 
@@ -15,23 +15,25 @@ English and 18 other languages.
 
 - **Click-to-dictate anywhere** — a mic icon appears at the corner of any focused text
   field (`input`, `textarea`, or `contenteditable`). No per-site setup.
-- **Live transcription** — see interim results as you speak in an attached popup, with a
-  real-time audio-level meter so you know the mic is hearing you.
-- **Types straight into the field** — by default with no popup in the way. Prefer a live
-  popup alongside, or popup-only so you copy manually? Both are one setting away.
-- **20+ languages** — English, Persian, Arabic, Turkish, German, French, Spanish, Italian,
-  Russian, Portuguese, Hindi, Japanese, Korean, Chinese, Dutch, Polish, Indonesian,
-  Swedish, Ukrainian, and more.
+- **Types straight into the field** — live, word by word in plain inputs, and by default
+  with no popup in the way.
+- **Optional popup** — live transcript and an audio-level meter, or popup-only mode where
+  you copy the text yourself.
+- **19 languages** — English (US and UK), Persian, Arabic, Turkish, German, French,
+  Spanish, Italian, Russian, Portuguese, Hindi, Japanese, Korean, Chinese, Dutch, Polish,
+  Indonesian, Swedish and Ukrainian.
 - **Smart, per-language output** — numbers and punctuation are written the way the
   language expects, automatically: Persian → ۱۲۳ and نیم‌فاصله, Arabic → ٠١٢٣, everything
   else → Latin. No toggles to fiddle with.
-- **Spoken punctuation commands** — say "period", "comma", "new line" (or "نقطه"،
-  "ویرگول"، "خط جدید"، …) in any supported language to insert punctuation.
+- **Spoken punctuation commands** — in all of these languages. "comma" (ویرگول) and
+  "semicolon" work anywhere; "period", "new line" and the rest (نقطه، خط جدید، …) work when
+  you pause right after them, so the same words stay words in the middle of a sentence.
 - **Fully translated UI** — pick the extension's own language independently of the
   language you speak. Right-to-left layouts for Persian and Arabic.
 - **Keyboard shortcut** — `Ctrl+Shift+Y` (`⌘⇧Y` on macOS) starts/stops dictation on the
   focused field.
-- **Per-site on/off** — silence the mic icon on any site from the toolbar popup.
+- **Per-site on/off** — switch off the mic icon and the shortcut on any site from the
+  toolbar popup.
 - **Light / dark / auto theme.**
 
 ## How it works
@@ -39,13 +41,16 @@ English and 18 other languages.
 1. On first install, an onboarding page opens and asks for **one-time microphone access**.
 2. Click into any text field on any page — a small mic icon appears just outside its
    top-right corner.
-3. Click the icon (or press the shortcut). It turns into a stop button and a popup opens,
-   transcribing live.
-4. Click stop to end. Copy the text from the popup, or let it type straight into the field.
+3. Click the icon (or press the shortcut). It turns into a stop button and your words
+   appear in the field as you speak.
+4. Click stop to end. If you move to another field while dictating, the extension does not
+   pull you back. Plain inputs keep receiving the text in the field you started in; rich
+   editors hold it and write it when you return, or, if you stop first, offer it in the
+   popup with a copy button.
 
 ## Install from source
 
-Requires [Node.js](https://nodejs.org) 22+ (WXT 0.21 requires it).
+Requires [Node.js](https://nodejs.org) 22.18+ (WXT 0.21 needs 22, and `npm test` runs TypeScript files directly).
 
 ```bash
 npm install
@@ -76,8 +81,7 @@ auto-saves:
 | **Theme** | Auto (match system), light, or dark. |
 | **Text insertion** | Type into the field only, no popup (default) · type into the field + live popup · popup-only. |
 | **Spoken punctuation** | Turn "period"/"نقطه"/… into real punctuation. |
-| **Automatic punctuation** | Ask the engine to punctuate from your pauses. Experimental, off by default, and not verified for Persian. |
-| **Per-site** | Disable the mic icon on the current site (toolbar popup). |
+| **Per-site** | Disable dictation on the current site (toolbar popup). |
 
 ## Privacy
 
@@ -106,8 +110,8 @@ here. Microphone access is not a manifest permission either; it uses the standar
 ## Known limitations
 
 - **Google Docs** — the Docs editor draws text on a `<canvas>` rather than into a real
-  editable element, so the mic icon can't attach to it. Dictate into the popup and copy,
-  or use it in any normal field elsewhere.
+  editable element, so dictation can't attach to it. Dictate into any normal field and
+  paste, or use Docs' own voice typing.
 - **Password fields** — neither the mic icon nor the keyboard shortcut will dictate into
   one. Dictating a password would send it to the browser's speech engine, which is not a
   trade anyone should make by accident.
@@ -144,13 +148,16 @@ here. Microphone access is not a manifest permission either; it uses the standar
 npm run dev        # dev build + live reload (Chrome)
 npm run build      # production build → .output/chrome-mv3
 npm run compile    # type-check only (tsc --noEmit)
+npm test           # unit tests for punctuation, spacing and result handling
 npm run zip        # package for distribution
 ```
 
 ### A note on `npm audit`
 
-`npm audit` reports **0 vulnerabilities**. (It used to report eight, all in the
-`wxt` → `web-ext-run` dev-tooling chain; upgrading to WXT 0.21 removed that chain entirely.)
+`npm audit --omit=dev` reports **0 vulnerabilities**: nothing that ships in the extension
+is affected. The full `npm audit` currently lists five advisories (one moderate, four high)
+in build-time dependencies (`linkedom` and its HTML parsing chain, pulled in by WXT) as of
+25 December 2026.
 
 ## Contributing
 

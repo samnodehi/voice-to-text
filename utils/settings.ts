@@ -53,12 +53,6 @@ export interface Settings {
   insertMode: InsertModeId;
   /** Turn spoken punctuation words ("period", "نقطه") into real punctuation. */
   punctuationCommands: boolean;
-  /**
-   * Ask the speech engine to punctuate from natural pauses (Chrome's `unspokenPunctuation`).
-   * Off by default: it is experimental, silently unsupported in some languages, and can
-   * double up with the spoken commands above.
-   */
-  autoPunctuation: boolean;
   /** Hostnames where the mic icon is suppressed (per-site off switch from the toolbar popup). */
   disabledSites: string[];
 }
@@ -69,7 +63,6 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'auto',
   insertMode: 'field-only',
   punctuationCommands: true,
-  autoPunctuation: false,
   disabledSites: [],
 };
 
@@ -90,6 +83,15 @@ export async function getSettings(): Promise<Settings> {
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
+}
+
+/** Deletes values an older version stored and nothing reads any more. */
+export async function removeRetiredValues(): Promise<void> {
+  await storage.removeItem('local:micPermissionGranted');
+  const stored = (await settingsStore.getValue()) as Settings & { autoPunctuation?: unknown };
+  if (!('autoPunctuation' in stored)) return;
+  const { autoPunctuation: _, ...rest } = stored;
+  await settingsStore.setValue(rest);
 }
 
 export async function patchSettings(patch: Partial<Settings>): Promise<Settings> {

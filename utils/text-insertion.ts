@@ -1,4 +1,5 @@
-import type { EditableField } from '@/utils/field-detection';
+import { deepActiveElement, type EditableField } from './field-detection.ts';
+import { joinChunk } from './spacing.ts';
 
 /**
  * React (and other frameworks that wrap inputs as "controlled" components) override the
@@ -32,11 +33,58 @@ function collapseCaretToEnd(field: HTMLElement, selection: Selection): boolean {
   }
 }
 
-function insertIntoContentEditable(field: HTMLElement, text: string) {
-  if (!field.isConnected) return;
+/**
+ * Has the user's typing moved somewhere else? Writing into a rich editor needs focus, and
+ * taking it back from another box, frame or window pane would send their keystrokes into
+ * this one. A click on the page background is not "somewhere else".
+ */
+function userIsElsewhere(field: HTMLElement): boolean {
+  // An iframe editor's <body> stays its document's active element after the user leaves.
+  if (field === document.body && !document.hasFocus()) return true;
+  const active = deepActiveElement();
+  if (!active || active === field) return false;
+  if (active.matches('input, textarea, select, iframe')) return true;
+  if (field.contains(active)) return false;
+  if (active instanceof HTMLElement && active.isContentEditable) return !active.contains(field);
+  return !document.hasFocus();
+}
+
+/**
+ * The character on each side of the caret. Chrome does the walking: it knows about line
+ * breaks, block boundaries and filler nodes, which a hand-written DOM walk gets wrong.
+ */
+function neighbours(selection: Selection): { before: string; after: string } {
+  const saved = selection.getRangeAt(0).cloneRange();
+  const read = (direction: 'backward' | 'forward') => {
+    selection.removeAllRanges();
+    selection.addRange(saved.cloneRange());
+    selection.collapse(
+      direction === 'backward' ? saved.startContainer : saved.endContainer,
+      direction === 'backward' ? saved.startOffset : saved.endOffset,
+    );
+    selection.modify('extend', direction, 'character');
+    return selection.toString();
+  };
+  try {
+    return { before: read('backward'), after: read('forward') };
+  } catch {
+    return { before: '', after: '' };
+  } finally {
+    selection.removeAllRanges();
+    selection.addRange(saved);
+  }
+}
+
+/** True when `text` reached the editor (or there was nothing to write). */
+function insertIntoContentEditable(field: HTMLElement, text: string): boolean {
+  if (!field.isConnected || userIsElsewhere(field)) return false;
   field.focus();
+  // A hidden or inert editor ignores focus(), and execCommand would then type into whatever
+  // really has it.
+  const active = deepActiveElement();
+  if (!active || !(field.contains(active) || active.contains(field))) return false;
   const selection = window.getSelection();
-  if (!selection) return;
+  if (!selection) return false;
 
   let caretInField = false;
   try {
@@ -45,13 +93,26 @@ function insertIntoContentEditable(field: HTMLElement, text: string) {
   } catch {
     caretInField = false;
   }
-  if (!caretInField && !collapseCaretToEnd(field, selection)) return;
+  if (!caretInField && !collapseCaretToEnd(field, selection)) return false;
+
+  let piece: string;
+  try {
+    const { before, after } = neighbours(selection);
+    piece = joinChunk(before, text, after);
+  } catch {
+    piece = joinChunk('', text);
+  }
+  if (!piece) return true;
 
   // Deprecated but still the most broadly-compatible way to *synthetically* insert text into
   // contenteditable so that rich editors (which listen for real input/beforeinput events, not
   // direct DOM mutation) notice it and undo history stays intact. Chrome has no removal plans.
   try {
-    if (document.execCommand('insertText', false, text)) return;
+    if (document.execCommand('insertText', false, piece)) {
+      // Back over a space added to keep off the next word, so punctuation said next attaches.
+      if (piece.endsWith(' ')) selection.modify('move', 'backward', 'character');
+      return true;
+    }
   } catch {
     // Fall through to the manual path below.
   }
@@ -60,21 +121,23 @@ function insertIntoContentEditable(field: HTMLElement, text: string) {
   // block is guarded: losing one insertion is acceptable, throwing out of the message handler
   // and taking the dictation session down with it is not.
   try {
-    if (selection.rangeCount === 0) return;
+    if (selection.rangeCount === 0) return false;
     const range = selection.getRangeAt(0);
     range.deleteContents();
-    const node = document.createTextNode(text);
+    const node = document.createTextNode(piece);
     range.insertNode(node);
     // The editor may drop that node again immediately; only re-select it if it survived.
     if (node.isConnected) {
-      range.setStartAfter(node);
-      range.setEndAfter(node);
+      range.setStart(node, piece.replace(/ $/, '').length);
+      range.collapse(true);
       selection.removeAllRanges();
       selection.addRange(range);
     }
-    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: piece }));
+    return true;
   } catch (error) {
     console.warn('[voice-to-text] editor rejected the insertion', error);
+    return false;
   }
 }
 
@@ -91,6 +154,8 @@ export interface FieldWriter {
   setInterim(text: string): void;
   /** Replace the current tail with `text` and make it permanent. */
   commit(text: string): void;
+  /** Write anything still held back. Returns what could not be written ('' when nothing). */
+  flush(): string;
   /** Forget the tracked tail without touching the field (session ended). */
   reset(): void;
   /** What actually happened, for the end-of-session diagnostic line. */
@@ -129,15 +194,21 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
   // a spoken "new line" would both vanish and desync our tail bookkeeping — what we think we
   // wrote would no longer match what the field holds. Write a space there instead.
   const singleLine = field instanceof HTMLInputElement;
+  // Addresses have no spaces in them, so none is ever added there.
+  const isAddress = field instanceof HTMLInputElement && (field.type === 'email' || field.type === 'url');
   const sanitize = (text: string) => (singleLine ? text.replace(/[\r\n]+/g, ' ') : text);
 
   let anchor: number | null = null;
   let tail = '';
+  /** The last interim asked for, before spacing; lets repeats be skipped. */
+  let lastInterim = '';
   let caretAfterWrite = -1;
   let interimCalls = 0;
   let interimWrites = 0;
   let commits = 0;
   let reanchors = 0;
+  /** Final text for a field the page has since replaced or removed. */
+  let held = '';
   /**
    * Some editors rewrite the field's content on every `input` — Google Translate inserts its
    * own transliteration, ProseMirror-style editors normalise. Our tail is then no longer
@@ -165,6 +236,11 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
   };
 
   const write = (text: string, commit: boolean) => {
+    // Writing into a detached element succeeds silently and the words are never seen again.
+    if (!field.isConnected) {
+      if (commit) held += joinChunk(held, text);
+      return;
+    }
     if (!owned()) {
       // The user moved or typed — start a fresh tail where they are, and leave whatever we
       // wrote before alone; it is their text now.
@@ -176,9 +252,12 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
     else interimWrites++;
     const start = anchor as number;
     const before = field.value;
-    const next = before.slice(0, start) + text + before.slice(start + tail.length);
-    setNativeValue(field, next);
-    const caret = start + text.length;
+    const head = before.slice(0, start);
+    const rest = before.slice(start + tail.length);
+    const piece = isAddress ? text.trim() : joinChunk(head, text, rest);
+    setNativeValue(field, head + piece + rest);
+    // Before a space added to keep off the next word, so punctuation said next attaches.
+    const caret = start + piece.replace(/ $/, '').length;
     if (caretAware) {
       try {
         field.setSelectionRange(caret, caret);
@@ -191,9 +270,18 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
     // Did the page keep what we just wrote? Checked for interim only: a commit that the host
     // transforms is still the user's text, but an interim we cannot replace next time is the
     // start of runaway duplication.
-    if (!commit && field.value.substr(start, text.length) !== text) {
+    if (!commit && field.value.substr(start, piece.length) !== piece) {
       liveInterim = false;
-      setNativeValue(field, before); // take our now-unmanageable fragment back out
+      // Take our now-unmanageable fragment back out, along with the previous tail it
+      // replaced: the final for this segment repeats those words.
+      setNativeValue(field, head + rest);
+      if (caretAware) {
+        try {
+          field.setSelectionRange(start, start);
+        } catch {
+          // As above.
+        }
+      }
       field.dispatchEvent(new Event('input', { bubbles: true }));
       anchor = null;
       tail = '';
@@ -207,7 +295,7 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
       anchor = caretAfterWrite;
       tail = '';
     } else {
-      tail = text;
+      tail = piece;
     }
   };
 
@@ -218,12 +306,22 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
       interimCalls++;
       if (!liveInterim) return;
       const next = sanitize(text);
-      if (next !== tail || !owned()) write(next, false);
+      if (next === '' && tail === '') return; // nothing shown and nothing to show
+      if (next !== lastInterim || !owned()) {
+        lastInterim = next;
+        write(next, false);
+      }
     },
-    commit: (text) => write(sanitize(text), true),
+    commit: (text) => {
+      lastInterim = '';
+      write(sanitize(text), true);
+    },
+    flush: () => held,
     reset: () => {
       anchor = null;
       tail = '';
+      held = '';
+      lastInterim = '';
       caretAfterWrite = -1;
       liveInterim = true;
     },
@@ -252,15 +350,25 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
 function createContentEditableWriter(field: HTMLElement): FieldWriter {
   let commits = 0;
   let interimCalls = 0;
+  /** Text that arrived while the user was typing somewhere else. */
+  let held = '';
+  const flush = () => {
+    if (held && insertIntoContentEditable(field, held)) held = '';
+    return held;
+  };
   return {
     setInterim: () => {
       interimCalls++;
     },
     commit: (text) => {
       commits++;
-      insertIntoContentEditable(field, text);
+      held += joinChunk(held, text);
+      flush();
     },
-    reset: () => {},
+    flush,
+    reset: () => {
+      held = '';
+    },
     stats: () => ({
       kind: 'contenteditable',
       interimCalls,

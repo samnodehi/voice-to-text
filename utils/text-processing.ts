@@ -13,7 +13,9 @@ import { halfSpace, toPersianChars, digitsEnToFa, digitsEnToAr } from '@persian-
 interface PunctuationRule {
   phrases: string[];
   insert: string;
-  kind: 'attach' | 'newline' | 'space';
+  kind: 'attach' | 'newline';
+  /** Acts wherever it is said. Every other command must end the segment (see below). */
+  anywhere?: boolean;
 }
 
 /**
@@ -30,7 +32,6 @@ interface LangPunctuation {
   semicolon?: string[];
   newline?: string[];
   paragraph?: string[];
-  space?: string[];
 }
 
 // Punctuation glyphs per language family (Latin default; Arabic-script overrides).
@@ -61,9 +62,8 @@ const COMMANDS: Record<string, { marks: typeof MARKS_LATIN; words: LangPunctuati
       exclamation: ['علامت تعجب', 'علامت تعجّب'],
       colon: ['دو نقطه'],
       semicolon: ['نقطه ویرگول'],
-      newline: ['خط جدید', 'خط بعد', 'خط بعدی', 'اینتر', 'سطر جدید'],
+      newline: ['خط جدید', 'خط بعد', 'خط بعدی', 'سطر جدید'],
       paragraph: ['پاراگراف جدید', 'پاراگراف بعدی'],
-      space: ['فاصله'],
     },
   },
   ar: {
@@ -289,6 +289,7 @@ interface CompiledRule {
   tokens: string[];
   insert: string;
   kind: PunctuationRule['kind'];
+  anywhere: boolean;
 }
 
 function buildRules(base: string): CompiledRule[] {
@@ -296,24 +297,33 @@ function buildRules(base: string): CompiledRule[] {
   if (!spec) return [];
   const { marks, words } = spec;
   const rules: PunctuationRule[] = [];
-  const add = (phrases: string[] | undefined, insert: string, kind: PunctuationRule['kind']) => {
-    if (phrases?.length) rules.push({ phrases, insert, kind });
+  const add = (
+    phrases: string[] | undefined,
+    insert: string,
+    kind: PunctuationRule['kind'],
+    anywhere = false,
+  ) => {
+    if (phrases?.length) rules.push({ phrases, insert, kind, anywhere });
   };
   // Order longer phrases first (semicolon "point virgule" before "point") via the sort below.
-  add(words.semicolon, marks.semicolon, 'attach');
+  add(words.semicolon, marks.semicolon, 'attach', true);
   add(words.question, marks.question, 'attach');
   add(words.exclamation, marks.exclamation, 'attach');
   add(words.colon, marks.colon, 'attach');
   add(words.paragraph, '\n\n', 'newline');
   add(words.newline, '\n', 'newline');
   add(words.period, marks.period, 'attach');
-  add(words.comma, marks.comma, 'attach');
-  add(words.space, ' ', 'space');
+  add(words.comma, marks.comma, 'attach', true);
 
   const compiled: CompiledRule[] = [];
   for (const rule of rules) {
     for (const phrase of rule.phrases) {
-      compiled.push({ tokens: phrase.split(/\s+/), insert: rule.insert, kind: rule.kind });
+      compiled.push({
+        tokens: phrase.split(/\s+/),
+        insert: rule.insert,
+        kind: rule.kind,
+        anywhere: rule.anywhere === true,
+      });
     }
   }
   return compiled.sort((a, b) => b.tokens.length - a.tokens.length);
@@ -330,17 +340,39 @@ function rulesForLang(lang: string): CompiledRule[] {
   return cached;
 }
 
+/** One word of speech, or one command made of the words it was said with. */
+type Unit = { words: string[]; rule?: CompiledRule };
+
+function toUnits(tokens: string[], rules: CompiledRule[]): Unit[] {
+  const units: Unit[] = [];
+  for (let i = 0; i < tokens.length; ) {
+    const rule = rules.find((r) =>
+      r.tokens.every((t, k) => tokens[i + k]?.toLowerCase() === t.toLowerCase()),
+    );
+    const length = rule ? rule.tokens.length : 1;
+    units.push({ words: tokens.slice(i, i + length), rule });
+    i += length;
+  }
+  return units;
+}
+
 /**
  * Rebuild a transcript with spoken punctuation commands turned into real punctuation.
- * Works token-by-token so spacing stays correct: attach-punctuation glues to the previous
- * word, newlines break the line, and everything else is space-joined.
+ *
+ * Most command words are also everyday words ("نقطه ضعف", "the trial period ends"), so a
+ * command acts only when nothing but other commands follows it in the segment, which is to
+ * say the speaker paused after it. Commas and semicolons are the exception: they are said
+ * mid-sentence by nature and rarely mean anything else.
  */
 function applyPunctuationCommands(text: string, lang: string): string {
   const rules = rulesForLang(lang);
   if (rules.length === 0) return text;
 
-  const tokens = text.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return text;
+  const units = toUnits(text.trim().split(/\s+/).filter(Boolean), rules);
+  if (units.length === 0) return text;
+
+  let trailingFrom = units.length;
+  while (trailingFrom > 0 && units[trailingFrom - 1]?.rule) trailingFrom--;
 
   let out = '';
   let needsSpace = false;
@@ -351,30 +383,17 @@ function applyPunctuationCommands(text: string, lang: string): string {
     needsSpace = true;
   };
 
-  for (let i = 0; i < tokens.length; ) {
-    const matched = rules.find((rule) =>
-      rule.tokens.every((t, k) => tokens[i + k]?.toLowerCase() === t.toLowerCase()),
-    );
-
-    if (matched) {
-      i += matched.tokens.length;
-      if (matched.kind === 'attach') {
-        out += matched.insert;
-        needsSpace = true;
-      } else if (matched.kind === 'newline') {
-        out = out.replace(/[ \t]+$/, '') + matched.insert;
-        needsSpace = false;
-      } else {
-        if (!out.endsWith(' ') && !out.endsWith('\n')) out += ' ';
-        needsSpace = false;
-      }
-      continue;
+  units.forEach(({ words, rule }, index) => {
+    if (!rule || (!rule.anywhere && index < trailingFrom)) {
+      words.forEach(appendWord);
+    } else if (rule.kind === 'attach') {
+      out += rule.insert;
+      needsSpace = true;
+    } else {
+      out = out.replace(/[ \t]+$/, '') + rule.insert;
+      needsSpace = false;
     }
-
-    const word = tokens[i];
-    if (word !== undefined) appendWord(word);
-    i += 1;
-  }
+  });
 
   return out;
 }
