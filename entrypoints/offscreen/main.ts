@@ -58,30 +58,30 @@ interface SessionStats {
   interims: number;
   restarts: number;
   errors: string[];
-  /**
-   * What happened to the experimental auto-punctuation setting: 'off' (user has it disabled),
-   * 'unsupported' (asked for, but this browser has no such property) or 'on' (actually
-   * applied). Reported so a test can tell "you didn't switch it on" apart from "Chrome
-   * ignored it", which the previous plain boolean could not.
-   */
-  autoPunctuation: 'off' | 'unsupported' | 'on';
   /** Segment boundaries we forced during a silence, to keep segments short. */
   forcedSegments: number;
+  /** Blank finals for a segment that had shown words; the shown words were kept. */
+  blankFinals: number;
   /**
-   * Rough measure of engine loss: for each segment, how many characters the interim had
-   * shown at its peak beyond what the eventual final contained. Large values mean Chrome
-   * revised text away before finalising it — that loss happens upstream of us.
+   * Times the engine took back a sizeable piece of what it had shown, and how much in all.
+   * That loss happens upstream of us.
    */
-  droppedChars: number;
+  withdrawals: number;
+  withdrawnChars: number;
 }
-let stats: SessionStats = {
+const newStats = (): SessionStats => ({
   resultEvents: 0, finals: 0, interims: 0, restarts: 0, errors: [],
-  autoPunctuation: 'off', forcedSegments: 0, droppedChars: 0,
-};
+  forcedSegments: 0, blankFinals: 0, withdrawals: 0, withdrawnChars: 0,
+});
+let stats = newStats();
+/** Smaller losses are the engine's ordinary second thoughts about a word. */
+const WITHDRAWAL_CHARS = 10;
 
 let recognition: SpeechRecognition | null = null;
 let audioStream: MediaStream | null = null;
 let currentSource: RecognitionSource | null = null;
+/** Commits the running session's un-finalized words; for when it is cut off from outside. */
+let flushCurrentSession: (() => void) | null = null;
 let shouldBeListening = false;
 let lastErrorCode: RecognitionErrorCode | null = null;
 let restartTimestamps: number[] = [];
@@ -212,6 +212,8 @@ function stopAudioStream() {
 function teardownCurrentRecognition() {
   if (recognition) {
     const supersededSource = currentSource;
+    // abort() drops whatever is still un-finalized, so hand it to its owner first.
+    flushCurrentSession?.();
     recognition.onstart = null;
     recognition.onresult = null;
     recognition.onerror = null;
@@ -281,10 +283,7 @@ async function startRecognitionInner(
   lastErrorCode = null;
   pendingStopReason = undefined; // a stop that never produced an onend must not label this session
   restartTimestamps = [];
-  stats = {
-    resultEvents: 0, finals: 0, interims: 0, restarts: 0, errors: [],
-    autoPunctuation: 'off', forcedSegments: 0, droppedChars: 0,
-  };
+  stats = newStats();
 
   // Text-processing prefs are passed in by background — offscreen documents can't read
   // chrome.storage themselves (only chrome.runtime is available here).
@@ -307,12 +306,20 @@ async function startRecognitionInner(
     if (myGeneration !== setupGeneration) return abandonSetup(source);
     shouldBeListening = false;
     currentSource = null;
+    // A permission the user can grant is a different problem from a broken or missing
+    // microphone, and only the first has a page that fixes it. When the operating system is
+    // what refuses, Chrome says "by system" and that page would not help.
+    const reason = error instanceof DOMException ? error.message : String(error);
+    const notGranted =
+      error instanceof DOMException &&
+      (error.name === 'NotAllowedError' || error.name === 'SecurityError') &&
+      !/by system/i.test(reason);
     emit({
       target: 'client',
       type: 'recognition:error',
       source,
-      error: 'audio-capture',
-      message: error instanceof DOMException ? error.message : String(error),
+      error: notGranted ? 'not-allowed' : 'audio-capture',
+      message: reason,
     });
     emit({ target: 'client', type: 'recognition:ended', source });
     return;
@@ -344,8 +351,9 @@ async function startRecognitionInner(
 
   /** When the currently open (un-finalized) segment began, and how long it ever got. */
   let segmentStartedAt: number | null = null;
-  let peakInterimLen = 0;
   let silenceSince: number | null = null;
+  const speechClock = createSpeechClock(SILENCE_LEVEL);
+  let lastTranscript = '';
 
   const instance = new Ctor();
   instance.lang = lang;
@@ -355,15 +363,6 @@ async function startRecognitionInner(
   if (await supportsOnDevice(Ctor, lang)) {
     instance.processLocally = true;
   }
-  // Experimental and language-dependent, so feature-detect rather than assume: an unknown
-  // property assignment would be silently ignored and we would have no idea whether the
-  // user's setting did anything. The session summary records what actually applied.
-  const autoPunctuationSupported = 'unspokenPunctuation' in Ctor.prototype;
-  if (config.autoPunctuation) {
-    stats.autoPunctuation = autoPunctuationSupported ? 'on' : 'unsupported';
-    if (autoPunctuationSupported) instance.unspokenPunctuation = true;
-  }
-
   if (myGeneration !== setupGeneration) {
     // Superseded while awaiting on-device availability. Release *our* track by hand:
     // stopAudioStream() closes whatever `audioStream` now points at and stops the level
@@ -382,20 +381,20 @@ async function startRecognitionInner(
     // difference between "guard against a broken loop" and "shut the user up mid-dictation
     // because they paused six times" — the latter is what actually happened.
     restartTimestamps = [];
-    const { finalText, interimText } = accumulator.consume(event.results);
+    const { finalText, interimText, rescued, withdrawn } = accumulator.consume(event.results);
     stats.resultEvents++;
+    if (rescued) stats.blankFinals++;
+    if (withdrawn >= WITHDRAWAL_CHARS) {
+      stats.withdrawals++;
+      stats.withdrawnChars += withdrawn;
+    }
+    // A stalled engine can keep re-reporting the same words, which is not an answer.
+    if (finalText || interimText !== lastTranscript) speechClock.heard(Date.now());
+    lastTranscript = interimText;
     if (finalText) stats.finals++;
     if (interimText) stats.interims++;
-    if (finalText) {
-      // How much the interim had shown that the final did not keep — engine-side loss.
-      stats.droppedChars += Math.max(0, peakInterimLen - finalText.length);
-      peakInterimLen = 0;
-      segmentStartedAt = null;
-    }
-    if (interimText) {
-      if (segmentStartedAt === null) segmentStartedAt = Date.now();
-      if (interimText.length > peakInterimLen) peakInterimLen = interimText.length;
-    }
+    if (finalText) segmentStartedAt = null;
+    if (interimText && segmentStartedAt === null) segmentStartedAt = Date.now();
     // Always emit: the event only fires when something changed, and an interim that shrank
     // back to '' still has to reach the client so it can clear the stale tail.
     emit({ target: 'client', type: 'recognition:result', source, finalText, interimText });
@@ -435,7 +434,9 @@ async function startRecognitionInner(
     recognition = null;
     currentSource = null;
     stopAudioStream();
-    console.info('[voice-to-text/offscreen] session ended', { reason: pendingStopReason ?? 'engine', ...stats });
+    // One string, so the line can be copied out of the console whole.
+    const summary = { reason: pendingStopReason ?? 'engine', ...stats, ...speechClock.snapshot(Date.now()) };
+    console.info(`[voice-to-text/offscreen] session ended ${JSON.stringify(summary)}`);
     emit({ target: 'client', type: 'recognition:ended', source, reason: pendingStopReason });
     pendingStopReason = undefined;
   };
@@ -477,7 +478,6 @@ async function startRecognitionInner(
         stats.restarts++;
         accumulator.resetSessionIndex();
         segmentStartedAt = null;
-        peakInterimLen = 0;
         silenceSince = null;
         if (!resume()) {
           setTimeout(() => {
@@ -510,6 +510,7 @@ async function startRecognitionInner(
 
   startLevelMeter(stream, source, (level) => {
     const now = Date.now();
+    speechClock.tick(now, level);
     if (level < SILENCE_LEVEL) silenceSince ??= now;
     else silenceSince = null;
     const segmentOpen = segmentStartedAt !== null && accumulator.pendingLength() > 0;
@@ -534,6 +535,7 @@ async function startRecognitionInner(
   });
 
   recognition = instance;
+  flushCurrentSession = flushPendingInterim;
   // Deliberately unguarded: a synchronous throw propagates to startRecognition's catch,
   // which stops the stream and emits the error + 'ended' this session still owes its
   // client. Swallowing it here left the microphone open and the UI stuck on "starting".

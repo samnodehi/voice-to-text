@@ -27,6 +27,9 @@ export default defineBackground(() => {
     if (details.reason === 'install') {
       browser.tabs.create({ url: browser.runtime.getURL(ONBOARDING_PATH) });
     }
+    if (details.reason === 'update') {
+      removeRetiredValues().catch((error) => console.warn('[voice-to-text/background] cleanup failed', error));
+    }
   });
 
   browser.runtime.onMessage.addListener((message: unknown, sender) => {
@@ -54,6 +57,11 @@ export default defineBackground(() => {
 
     if (message.type === 'open-options') {
       browser.runtime.openOptionsPage().catch(() => {});
+      return undefined;
+    }
+
+    if (message.type === 'open-onboarding') {
+      browser.tabs.create({ url: browser.runtime.getURL(ONBOARDING_PATH) }).catch(() => {});
       return undefined;
     }
 
@@ -153,10 +161,7 @@ async function deliverToOffscreen(
       type: 'recognition:start',
       lang: message.lang,
       source,
-      config: {
-        punctuationCommands: settings.punctuationCommands,
-        autoPunctuation: settings.autoPunctuation,
-      },
+      config: { punctuationCommands: settings.punctuationCommands },
     };
   } else {
     command = { target: 'offscreen', type: 'recognition:stop', source };

@@ -49,9 +49,17 @@ export default defineContentScript({
     // defaults so the icon still works everywhere.
     let settings = await getSettings().catch(() => DEFAULT_SETTINGS);
     let tr = createTranslator(settings.uiLanguage);
-    const isDisabledHere = () => settings.disabledSites.includes(location.hostname);
+    // The toolbar switch stores the tab's own hostname, so an embedded frame has to check the
+    // page it sits in as well as its own. A sandboxed top page reports "null".
+    const siteHosts = () => {
+      const ancestors = location.ancestorOrigins;
+      const top = ancestors?.length ? ancestors[ancestors.length - 1] : undefined;
+      return top && URL.canParse(top) ? [location.hostname, new URL(top).hostname] : [location.hostname];
+    };
+    const isDisabledHere = () => siteHosts().some((host) => settings.disabledSites.includes(host));
     settingsStore.watch((next) => {
       const previousLanguage = settings.language;
+      const wasDisabled = isDisabledHere();
       if (next) settings = { ...settings, ...next };
       tr = createTranslator(settings.uiLanguage);
       applyTheme();
@@ -68,8 +76,14 @@ export default defineContentScript({
       }
       // If this site was just disabled from the toolbar popup, tear the UI down live.
       if (isDisabledHere()) {
-        if (isListening) sendStop();
+        if (isListening) {
+          dismissed = true;
+          sendStop();
+        }
+        discardTranscript();
         clearActiveField();
+      } else if (wasDisabled) {
+        attachToFocusedField();
       }
     });
 
@@ -79,6 +93,15 @@ export default defineContentScript({
     let mySource: RecognitionSource | null = null;
     let finalizedTranscript = '';
     let interimTranscript = '';
+    /** The transcript text that is known to have reached the clipboard. */
+    let copiedTranscript = '';
+    /** Some of this transcript never made it into the field. */
+    let heldForCopy = false;
+    /** Popup text from earlier dictations that exists nowhere else. */
+    let carried = '';
+    /** The popup was closed mid-dictation: what still arrives for it is not kept. */
+    let dismissed = false;
+    let copying = false;
     /** Writes into the focused field, keeping the still-revising tail replaceable. */
     let fieldWriter: FieldWriter | null = null;
     let autoHideTimer: ReturnType<typeof setTimeout> | undefined;
@@ -96,6 +119,7 @@ export default defineContentScript({
     let transcriptEl!: HTMLDivElement;
     let copyBtn!: HTMLButtonElement;
     let meterEl!: HTMLDivElement;
+    let micSetupBtn!: HTMLButtonElement;
     let langSelectEl!: HTMLSelectElement;
     const meterHistory = new Array(METER_BARS).fill(0);
     let pendingRestart = false;
@@ -130,6 +154,7 @@ export default defineContentScript({
               </div>
               <div class="vtt-meter" aria-hidden="true"></div>
               <div class="vtt-transcript" dir="auto"></div>
+              <button type="button" class="vtt-mic-setup" hidden></button>
               <div class="vtt-popup-actions">
                 <select class="vtt-lang-select"></select>
                 <span class="vtt-actions-spacer"></span>
@@ -147,6 +172,7 @@ export default defineContentScript({
         transcriptEl = container.querySelector('.vtt-transcript')!;
         copyBtn = container.querySelector('.vtt-copy-btn')!;
         meterEl = container.querySelector('.vtt-meter')!;
+        micSetupBtn = container.querySelector('.vtt-mic-setup')!;
         langSelectEl = container.querySelector('.vtt-lang-select')!;
         const clearBtn = container.querySelector<HTMLButtonElement>('.vtt-clear-btn')!;
         const closeBtn = container.querySelector<HTMLButtonElement>('.vtt-popup-close')!;
@@ -173,12 +199,23 @@ export default defineContentScript({
         iconEl.addEventListener('click', onIconClick);
         copyBtn.addEventListener('click', onCopyClick);
         clearBtn.addEventListener('click', () => {
-          finalizedTranscript = '';
-          transcriptEl.textContent = '';
+          discardTranscript();
+          if (!activeField) closePopup();
         });
         closeBtn.addEventListener('click', () => {
-          if (isListening) sendStop();
-          hidePopup();
+          if (isListening) {
+            dismissed = true;
+            pendingRestart = false;
+            sendStop();
+          }
+          // Closing is the user saying they are done with whatever is in here.
+          discardTranscript();
+          closePopup();
+        });
+        micSetupBtn.addEventListener('click', () => {
+          browser.runtime
+            .sendMessage({ target: 'background', type: 'open-onboarding' } as OpenOnboardingRequest)
+            .catch(() => {});
         });
         settingsBtn.addEventListener('click', () => {
           browser.runtime
@@ -206,6 +243,7 @@ export default defineContentScript({
       set('.vtt-clear-btn', 'tip.clear');
       set('.vtt-popup-close', 'tip.close');
       set('.vtt-settings-btn', 'tip.settings');
+      if (micSetupBtn) micSetupBtn.textContent = tr.t('pop.setupMic');
       langSelectEl?.setAttribute('aria-label', tr.t('set.langLabel'));
       iconEl?.setAttribute('aria-label', tr.t(isListening ? 'tip.stop' : 'tip.start'));
     }
@@ -215,10 +253,35 @@ export default defineContentScript({
       ui.mount();
       isMounted = true;
       applyTheme();
+      scheduleTranscriptRender();
+    }
+
+    /**
+     * Text the user can only get from the popup: nothing typed it into a field, and it has
+     * not been copied. Nothing but the user's own close or clear may throw it away.
+     */
+    function hasUncopiedText(): boolean {
+      const text = finalizedTranscript.trim();
+      return (settings.insertMode === 'popup-only' || heldForCopy) && text !== '' && text !== copiedTranscript;
+    }
+
+    function isKeepingPopup(): boolean {
+      return isMounted && popupEl.hidden === false && hasUncopiedText();
+    }
+
+    function discardTranscript() {
+      heldForCopy = false;
+      carried = '';
+      resetTranscript();
+    }
+
+    function closePopup() {
+      if (isMounted) hidePopup();
+      if (!activeField) unmountIfIdle();
     }
 
     function unmountIfIdle() {
-      if (isListening || !isMounted) return;
+      if (isListening || !isMounted || isKeepingPopup()) return;
       ui.remove();
       isMounted = false;
     }
@@ -239,6 +302,8 @@ export default defineContentScript({
       // from the viewport. Scroll is tracked by re-running this on scroll, not by adding
       // scroll offsets — see scheduleReposition().
       const rect = field.getBoundingClientRect();
+      // A removed or hidden field has no position; the popup stays where it last was.
+      if (!rect.width && !rect.height) return;
 
       // Place the icon OUTSIDE the field box, aligned to its right edge. Prefer just above
       // the top edge; if the field hugs the top of the viewport (e.g. a site header search
@@ -261,6 +326,7 @@ export default defineContentScript({
     function setActiveField(field: EditableField) {
       activeField = field;
       ensureMounted();
+      iconEl.hidden = false;
       applyIconPosition(field);
     }
 
@@ -270,6 +336,10 @@ export default defineContentScript({
       // Only touch UI elements if we've actually mounted (onMount assigns them). A focusout
       // anywhere on the page reaches this before the first field is ever focused, when
       // popupEl/etc. are still undefined.
+      if (isKeepingPopup()) {
+        iconEl.hidden = true; // no field to dictate into, but the text must stay
+        return;
+      }
       if (isMounted) hidePopup();
       unmountIfIdle();
     }
@@ -313,7 +383,7 @@ export default defineContentScript({
       window.clearTimeout(autoHideTimer);
       // Never auto-hide an error: 1.5s is not long enough to read one, and the user needs it
       // to act (grant the mic, reload the page). They dismiss it with the close button.
-      if (statusEl?.dataset.kind === 'error') return;
+      if (statusEl?.dataset.kind === 'error' || hasUncopiedText()) return;
       autoHideTimer = setTimeout(hidePopup, AUTO_HIDE_DELAY_MS);
     }
 
@@ -336,7 +406,7 @@ export default defineContentScript({
       requestAnimationFrame(() => {
         transcriptRenderQueued = false;
         if (!transcriptEl) return;
-        const full = finalizedTranscript + interimTranscript;
+        const full = finalizedTranscript + joinChunk(finalizedTranscript, interimTranscript);
         transcriptEl.textContent = full.length > MAX_POPUP_CHARS ? full.slice(-MAX_POPUP_CHARS) : full;
         transcriptEl.scrollTop = transcriptEl.scrollHeight;
       });
@@ -345,12 +415,14 @@ export default defineContentScript({
     function resetTranscript() {
       finalizedTranscript = '';
       interimTranscript = '';
+      copiedTranscript = '';
       if (transcriptEl) transcriptEl.textContent = '';
     }
 
     async function onCopyClick() {
       const text = finalizedTranscript.trim();
       if (!text) return;
+      let copied = true;
       try {
         await navigator.clipboard.writeText(text);
       } catch {
@@ -358,15 +430,24 @@ export default defineContentScript({
         scratch.value = text;
         scratch.style.position = 'fixed';
         scratch.style.opacity = '0';
+        // Focusing our own scratch box must not look like the user moving to a new field.
+        copying = true;
         document.body.append(scratch);
         scratch.select();
         try {
-          document.execCommand('copy');
+          copied = document.execCommand('copy');
         } catch {
-          /* clipboard unavailable in this context; nothing more we can do */
+          copied = false;
         }
         scratch.remove();
+        copying = false;
       }
+      if (!copied) return; // no checkmark, and the text stays marked as not copied
+      copiedTranscript = text;
+      heldForCopy = false;
+      carried = '';
+      // The popup may be sitting over the very field the user wants to paste into.
+      if (!isListening) scheduleAutoHidePopup();
       // Flash a checkmark on the copy button, then restore the copy icon.
       copyBtn.innerHTML = ICONS.check;
       copyBtn.title = tr.t('tip.copied');
@@ -417,7 +498,7 @@ export default defineContentScript({
       // Re-checked rather than trusted from focus time: a page can change an input's
       // `type` after the icon is placed, and a field that has since become a password
       // field must not be dictated into.
-      if (!isEditableField(activeField)) {
+      if (!isEditableField(activeField) || !activeField.isConnected) {
         clearActiveField();
         return;
       }
@@ -428,7 +509,11 @@ export default defineContentScript({
       isListening = true;
       updateIconVisualState();
       resetMeter();
-      resetTranscript();
+      micSetupBtn.hidden = true;
+      // Text that exists only in the popup is added to, not replaced.
+      if (!hasUncopiedText()) discardTranscript();
+      carried = hasUncopiedText() ? finalizedTranscript : '';
+      dismissed = false;
       // Bind a writer to this field for the session, so the interim tail can be rewritten
       // in place as the engine revises it rather than only landing when a segment finalizes.
       fieldWriter = writesToField() ? createFieldWriter(activeField) : null;
@@ -504,7 +589,17 @@ export default defineContentScript({
     }
 
     function onFocusIn(event: FocusEvent) {
-      if (isListening) return; // keep the session locked to the field it started on
+      if (copying) return;
+      if (isListening) {
+        // Keep the session locked to the field it started on. Coming back to that field is
+        // the moment to write whatever was held while the user typed elsewhere; the delay
+        // lets the click that brought them back place the caret first.
+        const target = event.composedPath()[0];
+        if (activeField && target instanceof Node && activeField.contains(target)) {
+          setTimeout(() => fieldWriter?.flush(), 150);
+        }
+        return;
+      }
       if (isDisabledHere()) return; // user switched the extension off for this site
       // event.target is retargeted to the shadow HOST when the real focused element lives
       // inside a web component's shadow root (e.g. YouTube's <ytd-searchbox>, Google
@@ -532,15 +627,14 @@ export default defineContentScript({
       });
     }
 
-    // document.activeElement stops at the outermost shadow host; recurse into shadow roots
-    // to find the element that actually has focus, so a shadow-nested input reads as
-    // "still an editable field" rather than "focus left".
-    function deepActiveElement(): Element | null {
-      let el: Element | null = document.activeElement;
-      while (el?.shadowRoot?.activeElement) {
-        el = el.shadowRoot.activeElement;
-      }
-      return el;
+    /**
+     * A field that already had focus before our listeners existed (autofocus), or while the
+     * site was switched off, will never send a focusin for it.
+     */
+    function attachToFocusedField() {
+      if (isListening || isDisabledHere() || !document.hasFocus()) return;
+      const active = deepActiveElement();
+      if (isEditableField(active)) setActiveField(active);
     }
 
     // A tab that navigates or reloads takes its content script with it — but not the
@@ -567,6 +661,7 @@ export default defineContentScript({
     document.addEventListener('focusout', onFocusOut, true);
     window.addEventListener('scroll', scheduleReposition, { capture: true, passive: true });
     window.addEventListener('resize', scheduleReposition, { passive: true });
+    attachToFocusedField();
 
     // Keyboard-shortcut toggle, delivered by background via tabs.sendMessage.
     function toggleDictation() {
@@ -574,10 +669,11 @@ export default defineContentScript({
         sendStop();
         return;
       }
-      if (!activeField) {
-        const active = deepActiveElement();
-        if (isEditableField(active)) setActiveField(active);
-      }
+      // The command reaches every frame of the tab; only the one the user is in may start.
+      if (isDisabledHere() || !document.hasFocus()) return;
+      const active = deepActiveElement();
+      if (isEditableField(active)) setActiveField(active);
+      else if (active !== ui.shadowHost) return;
       if (activeField) void onIconClick();
     }
 
@@ -602,9 +698,11 @@ export default defineContentScript({
           renderMeter(message.level);
           break;
         case 'recognition:result':
-          if (message.finalText) finalizedTranscript += message.finalText;
-          interimTranscript = message.interimText;
-          scheduleTranscriptRender();
+          if (!dismissed) {
+            if (message.finalText) finalizedTranscript += joinChunk(finalizedTranscript, message.finalText);
+            interimTranscript = message.interimText;
+            scheduleTranscriptRender();
+          }
           // Commit first, then re-lay the new tail after it, so the field always mirrors
           // exactly what the popup shows — including words that are still being revised.
           // Guarded: a host editor that re-renders mid-write must not throw out of this
@@ -622,6 +720,7 @@ export default defineContentScript({
           // every pause in field-only mode and then refuse to auto-hide.
           const transient = message.error === 'no-speech' || message.error === 'aborted';
           setStatus(tr.t(ERROR_KEYS[message.error] ?? 'status.genericError'), transient ? 'idle' : 'error');
+          if (message.error === 'not-allowed') micSetupBtn.hidden = false;
           // A real failure the user can't see is one they can't fix — force the popup open
           // even in 'field-only', where it is otherwise deliberately kept out of the way.
           if (!transient) showPopup();
@@ -648,9 +747,25 @@ export default defineContentScript({
                 `commits=${w.commits} reanchors=${w.reanchors} live=${w.liveInterim}`,
             );
           }
+          // Whatever could not be typed is shown in the popup to be copied from there.
+          const held = fieldWriter?.flush() ?? '';
+          // The popup then holds only what exists nowhere else: older uncopied text and this.
+          if (!dismissed && (held || (carried && fieldWriter))) {
+            finalizedTranscript = carried + joinChunk(carried, held);
+            copiedTranscript = '';
+            heldForCopy = true;
+            if (held) {
+              setStatus(tr.t('status.held'), 'error');
+              showPopup();
+            }
+            scheduleTranscriptRender();
+          }
+          carried = '';
+          dismissed = false;
           fieldWriter?.reset();
           fieldWriter = null;
-          if (message.reason === 'superseded') {
+          // "Copy it from here" matters more than why the session ended.
+          if (message.reason === 'superseded' && !held) {
             setStatus(tr.t('status.superseded'), 'idle');
           }
           // A language change mid-session asked us to restart cleanly once the old session
@@ -664,7 +779,8 @@ export default defineContentScript({
           // as long as the field is still focused. onFocusOut/clearActiveField is the
           // only path that should ever unmount the icon itself.
           scheduleAutoHidePopup();
-          if (!activeField) unmountIfIdle();
+          if (isDisabledHere()) clearActiveField();
+          else if (!activeField) unmountIfIdle();
           break;
       }
       return undefined;

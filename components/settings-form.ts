@@ -115,12 +115,6 @@ export async function mountSettingsForm(
   };
 
   const punct = switchRow('set-punct', 'set.punctLabel', 'set.punctDesc', settings.punctuationCommands);
-  const autoPunct = switchRow(
-    'set-auto-punct',
-    'set.autoPunctLabel',
-    'set.autoPunctDesc',
-    settings.autoPunctuation,
-  );
 
   container.append(
     row('set.langLabel', langSel, 'set.langHint'),
@@ -128,7 +122,6 @@ export async function mountSettingsForm(
     row('set.themeLabel', themeSel),
     row('set.insertLabel', insertSel),
     punct.row,
-    autoPunct.row,
   );
 
   const save = async (patch: Partial<Settings>) => {
@@ -140,7 +133,6 @@ export async function mountSettingsForm(
   themeSel.addEventListener('change', () => save({ theme: themeSel.value as Settings['theme'] }));
   insertSel.addEventListener('change', () => save({ insertMode: insertSel.value as Settings['insertMode'] }));
   punct.input.addEventListener('change', () => save({ punctuationCommands: punct.input.checked }));
-  autoPunct.input.addEventListener('change', () => save({ autoPunctuation: autoPunct.input.checked }));
   uiLangSel.addEventListener('change', async () => {
     await save({ uiLanguage: uiLangSel.value });
     onUiLangChange();

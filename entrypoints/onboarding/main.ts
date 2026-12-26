@@ -10,8 +10,6 @@ const MIC_SVG =
 const STOP_SVG =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
 
-const micGranted = storage.defineItem<boolean>('local:micPermissionGranted', { fallback: false });
-
 const grantBtn = document.getElementById('grant-btn') as HTMLButtonElement;
 const grantStatus = document.getElementById('grant-status') as HTMLParagraphElement;
 const toggleBtn = document.getElementById('toggle-btn') as HTMLButtonElement;
@@ -20,6 +18,7 @@ const micLabel = document.getElementById('mic-label') as HTMLSpanElement;
 const transcriptEl = document.getElementById('transcript') as HTMLDivElement;
 const recStatus = document.getElementById('rec-status') as HTMLParagraphElement;
 const savedToast = document.getElementById('saved-toast') as HTMLParagraphElement;
+const permissionBtn = document.getElementById('permission-btn') as HTMLButtonElement;
 
 let t = createTranslator('auto');
 let isListening = false;
@@ -59,11 +58,12 @@ function updateMicButton() {
   micLabel.textContent = isListening ? t.t('tip.stop') : t.t('tip.start');
 }
 
+/** A refusal Chrome's site settings can undo; an operating-system block says "by system". */
+const isBlockedBySite = (error: unknown) =>
+  error instanceof DOMException && error.name === 'NotAllowedError' && !/by system/i.test(error.message);
+
 function describeGrantError(error: unknown): string {
-  const name = error instanceof DOMException ? error.name : '';
-  if (name === 'NotAllowedError') return t.t('status.micDenied');
-  if (name === 'NotFoundError' || name === 'NotReadableError') return t.t('status.audioError');
-  return t.t('status.audioError');
+  return isBlockedBySite(error) ? t.t('status.micDenied') : t.t('status.audioError');
 }
 
 grantBtn.addEventListener('click', async () => {
@@ -72,19 +72,55 @@ grantBtn.addEventListener('click', async () => {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((tr) => tr.stop());
-    await micGranted.setValue(true);
-    setStatus(grantStatus, t.t('ob.grantedMsg'), 'success');
-    grantBtn.textContent = t.t('ob.granted');
-    toggleBtn.disabled = false;
+    showGranted();
   } catch (error) {
     grantBtn.disabled = false;
     setStatus(grantStatus, describeGrantError(error), 'error');
+    // Chrome will not ask again once it has been told no; only its own settings page can.
+    permissionBtn.hidden = !isBlockedBySite(error);
   }
 });
 
+permissionBtn.addEventListener('click', () => {
+  const site = encodeURIComponent(`${location.origin}/`);
+  void browser.tabs.create({ url: `chrome://settings/content/siteDetails?site=${site}` });
+});
+
+function showGranted() {
+  setStatus(grantStatus, t.t('ob.grantedMsg'), 'success');
+  grantBtn.textContent = t.t('ob.granted');
+  grantBtn.disabled = true;
+  permissionBtn.hidden = true;
+  toggleBtn.disabled = false;
+}
+
+/**
+ * Reflects the permission Chrome actually holds. A remembered "granted once" kept saying the
+ * microphone worked after the user had revoked it.
+ */
+let reflectPermission = () => {};
+
+async function watchPermission() {
+  const permission = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+  reflectPermission = () => {
+    if (permission.state === 'granted') {
+      showGranted();
+      return;
+    }
+    grantBtn.disabled = false;
+    grantBtn.textContent = t.t('ob.grant');
+    toggleBtn.disabled = true;
+    permissionBtn.hidden = permission.state !== 'denied';
+    if (permission.state === 'denied') setStatus(grantStatus, t.t('status.micDenied'), 'error');
+    else setStatus(grantStatus, '', 'idle');
+  };
+  permission.onchange = reflectPermission;
+  reflectPermission();
+}
+
 function renderTranscript(finalText: string, interimText: string) {
-  finalized += finalText;
-  transcriptEl.textContent = finalized + interimText;
+  finalized += joinChunk(finalized, finalText);
+  transcriptEl.textContent = finalized + joinChunk(finalized, interimText);
 }
 
 const ERROR_KEYS: Record<string, MessageKey> = {
@@ -167,6 +203,7 @@ async function init() {
       t = createTranslator(next.uiLanguage);
       relabelPage();
       form.relabel(t);
+      reflectPermission();
     },
   );
 
@@ -174,13 +211,8 @@ async function init() {
     if (next) applyDocTheme(next.theme);
   });
 
-  if (await micGranted.getValue()) {
-    setStatus(grantStatus, t.t('ob.grantedMsg'), 'success');
-    grantBtn.textContent = t.t('ob.granted');
-    toggleBtn.disabled = false;
-  }
-
   relabelPage();
+  await watchPermission().catch(() => {});
 }
 
 void init();

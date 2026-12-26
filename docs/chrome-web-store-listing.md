@@ -13,10 +13,10 @@ Everything needed to fill in the Chrome Web Store (CWS) Developer Dashboard for
 Voice to Text
 ```
 
-**Summary** (max 132 chars — this one is 115)
+**Summary** (max 132 chars; this one is 111; the store takes it from `public/_locales/en/messages.json`)
 
 ```
-Free voice dictation in any text field, on any website. 20+ languages, runs in your browser, no account or API key.
+Free voice dictation in any text field, on any website. 19 languages, including Persian. No account or API key.
 ```
 
 **Category:** Accessibility  *(what the live listing uses)*
@@ -27,25 +27,25 @@ Free voice dictation in any text field, on any website. 20+ languages, runs in y
 ```
 Voice to Text turns your speech into text right where you're typing. Click into any
 text box on any website, click the microphone that appears, and start talking — your
-words show up live and are typed straight into the field.
+words are typed straight into the field.
 
 No account. No API key. No setup beyond a one-time microphone permission.
 
 FEATURES
 • Works in any text field on any site — input boxes, comment fields, rich editors.
-• Live transcription with an on-screen audio meter so you know it's listening.
-• Types into the field as you speak. Keep the live popup, hide it and use the field only,
-  or switch to popup-only and copy manually.
-• 20+ languages: English, Persian, Arabic, Turkish, German, French, Spanish, Italian,
+• Types into the field as you speak (rich editors receive whole phrases).
+• Optional popup with a live transcript and an audio meter, or popup-only mode where you
+  copy the text yourself.
+• 19 languages: English, Persian, Arabic, Turkish, German, French, Spanish, Italian,
   Russian, Portuguese, Hindi, Japanese, Korean, Chinese, Dutch, Polish, Indonesian,
-  Swedish, Ukrainian and more.
+  Swedish and Ukrainian.
 • Smart output: numbers and punctuation are written the way each language expects
   (Persian ۱۲۳, Arabic ٠١٢٣) — automatically.
-• Spoken punctuation: say "period", "comma", "new line" (or the equivalent in your
-  language) to insert punctuation.
+• Spoken punctuation: say "comma" any time, or "period" / "new line" followed by a short
+  pause (or the equivalent in your language).
 • Fully translated interface with right-to-left support for Persian and Arabic.
 • Keyboard shortcut (Ctrl+Shift+Y / Cmd+Shift+Y).
-• Turn the mic icon off on any site you like.
+• Turn dictation off on any site you like.
 • Light, dark, and automatic themes.
 
 PRIVACY
@@ -75,7 +75,7 @@ Great for writing in Persian and other languages where typing is slower than spe
   | Permission | Justification to paste |
   | --- | --- |
   | `offscreen` | Manifest V3 service workers cannot hold a live microphone stream. The extension uses an offscreen document to run `getUserMedia` and the Web Speech API for the duration of dictation. |
-  | `storage` | Saves the user's own preferences (languages, theme, insertion mode, punctuation options, per-site on/off) and a flag that microphone access was already granted, locally with `chrome.storage.local`. No transcripts, no audio, and no data leaving the device. |
+  | `storage` | Saves the user's own preferences (languages, theme, insertion mode, punctuation option, per-site on/off), locally with `chrome.storage.local`. No transcripts, no audio, and no data leaving the device. |
   | `activeTab` | The toolbar popup reads the active tab's hostname so the user can switch dictation off for that site. Granted only on user invocation, which is when that popup opens. |
   | Content scripts on `<all_urls>` | The extension's whole purpose is dictating into any text field on any site, so its content script must be declared for all sites. It requests **no host permissions**. The script reads only the field being dictated into, locally, so it can insert text at the caret; nothing is collected, stored, or transmitted. |
   | Microphone (`getUserMedia`) | Required to capture the user's speech for transcription. Requested once during onboarding; the mic is active only while dictating. |

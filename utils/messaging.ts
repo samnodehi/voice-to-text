@@ -42,6 +42,12 @@ export interface OpenOptionsRequest {
   type: 'open-options';
 }
 
+/** Sent from the in-page error popup when the microphone permission is what is missing. */
+export interface OpenOnboardingRequest {
+  target: 'background';
+  type: 'open-onboarding';
+}
+
 /**
  * Runtime config the offscreen document needs but can't read itself: offscreen documents
  * are limited to the chrome.runtime API and have NO access to chrome.storage. So background
@@ -50,7 +56,6 @@ export interface OpenOptionsRequest {
  */
 export interface OffscreenRunConfig {
   punctuationCommands: boolean;
-  autoPunctuation: boolean;
 }
 
 export interface StartRecognitionCommand {
@@ -92,7 +97,7 @@ export interface RecognitionResultMessage {
   target: 'client';
   type: 'recognition:result';
   source: RecognitionSource;
-  /** Newly finalized, already-normalized text (trailing space included). '' if none this event. */
+  /** Newly finalized, already-normalized text without surrounding spaces. '' if none this event. */
   finalText: string;
   /** The still-revising tail, raw. '' once it has been finalized. */
   interimText: string;
@@ -150,6 +155,7 @@ export type ExtensionMessage =
   | StartRecognitionRequest
   | StopRecognitionRequest
   | OpenOptionsRequest
+  | OpenOnboardingRequest
   | StartRecognitionCommand
   | StopRecognitionCommand
   | ToggleDictationCommand

@@ -79,25 +79,22 @@
   content: '';
   position: absolute;
   top: 2px;
-  inset-inline-end: 2px;
+  inset-inline-start: 2px;
   width: 20px;
   height: 20px;
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.18s ease;
+  transition: inset-inline-start 0.18s ease;
 }
 
 .switch:checked {
   background: linear-gradient(160deg, var(--accent), var(--accent-2));
 }
 
-/* Knob slides toward the start; direction-aware for RTL vs LTR. */
-:dir(ltr) .switch:checked::after {
-  transform: translateX(-18px);
-}
-:dir(rtl) .switch:checked::after {
-  transform: translateX(18px);
+/* Off sits at the start of the track, on at the end, in either writing direction. */
+.switch:checked::after {
+  inset-inline-start: 20px;
 }
 
 @media (max-width: 480px) {
