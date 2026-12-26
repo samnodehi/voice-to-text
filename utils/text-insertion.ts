@@ -1,4 +1,5 @@
 import { deepActiveElement, type EditableField } from './field-detection.ts';
+import { splitOverlap, wordsStillIn } from './phrase-overlap.ts';
 import { joinChunk } from './spacing.ts';
 
 /**
@@ -200,6 +201,13 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
 
   let anchor: number | null = null;
   let tail = '';
+  /** The words `tail` holds, without the spacing added around them. */
+  let tailWords = '';
+  /** The text on each side of the tail when it was written. */
+  let tailHead = '';
+  let tailRest = '';
+  /** Words of the current phrase left behind when the field was taken over. */
+  let left = '';
   /** The last interim asked for, before spacing; lets repeats be skipped. */
   let lastInterim = '';
   let caretAfterWrite = -1;
@@ -235,6 +243,18 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
     return field.selectionStart === caretAfterWrite && field.selectionEnd === caretAfterWrite;
   };
 
+  /** What of the tail is still on the page now that the field has been taken over. */
+  const survivors = () => {
+    const value = field.value;
+    // Emptied by sending a message or deleting everything: those words have had their turn.
+    if (!value.trim()) return tailWords;
+    // Look only where the tail was: the same words may well occur earlier in the field.
+    let from = 0;
+    while (from < tailHead.length && value[from] === tailHead[from]) from++;
+    const to = tailRest && value.endsWith(tailRest) ? value.length - tailRest.length : value.length;
+    return wordsStillIn(tailWords, value.slice(from, Math.max(from, to)));
+  };
+
   const write = (text: string, commit: boolean) => {
     // Writing into a detached element succeeds silently and the words are never seen again.
     if (!field.isConnected) {
@@ -245,16 +265,30 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
       // The user moved or typed — start a fresh tail where they are, and leave whatever we
       // wrote before alone; it is their text now.
       if (anchor !== null) reanchors++;
+      // Words a page has taken back out are not left behind, and will be written again.
+      const kept = tail ? survivors() : '';
+      if (kept) left = left ? `${left} ${kept}` : kept;
       anchor = caretAware ? (field.selectionStart ?? field.value.length) : field.value.length;
       tail = '';
     }
+    // The engine sends the whole phrase again; the words left behind are not written twice.
+    let fresh = text;
+    if (left) {
+      const overlap = splitOverlap(left, text);
+      fresh = overlap.rest;
+      if (commit) left = overlap.unreached;
+    }
     if (commit) commits++;
-    else interimWrites++;
     const start = anchor as number;
+    if (!fresh && !tail) {
+      caretAfterWrite = caretAware ? (field.selectionStart ?? start) : start;
+      return;
+    }
+    if (!commit) interimWrites++;
     const before = field.value;
     const head = before.slice(0, start);
     const rest = before.slice(start + tail.length);
-    const piece = isAddress ? text.trim() : joinChunk(head, text, rest);
+    const piece = isAddress ? fresh.trim() : joinChunk(head, fresh, rest);
     setNativeValue(field, head + piece + rest);
     // Before a space added to keep off the next word, so punctuation said next attaches.
     const caret = start + piece.replace(/ $/, '').length;
@@ -296,6 +330,9 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
       tail = '';
     } else {
       tail = piece;
+      tailWords = fresh;
+      tailHead = head;
+      tailRest = rest;
     }
   };
 
@@ -304,13 +341,18 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
     // dictation that would run the site's own handlers dozens of times per second.
     setInterim: (text) => {
       interimCalls++;
-      if (!liveInterim) return;
+      if (!liveInterim) {
+        if (text === '') left = '';
+        return;
+      }
       const next = sanitize(text);
-      if (next === '' && tail === '') return; // nothing shown and nothing to show
-      if (next !== lastInterim || !owned()) {
+      // Skipped when there is nothing shown and nothing to show.
+      if ((next !== '' || tail !== '') && (next !== lastInterim || !owned())) {
         lastInterim = next;
         write(next, false);
       }
+      // The phrase is over; nothing of it will be sent again.
+      if (next === '') left = '';
     },
     commit: (text) => {
       lastInterim = '';
@@ -320,6 +362,7 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
     reset: () => {
       anchor = null;
       tail = '';
+      left = '';
       held = '';
       lastInterim = '';
       caretAfterWrite = -1;
