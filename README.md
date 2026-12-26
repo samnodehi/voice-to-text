@@ -42,7 +42,9 @@ English and 17 other languages.
 2. Click into any text field on any page — a small mic icon appears just outside its
    top-right corner.
 3. Click the icon (or press the shortcut). It turns into a stop button and your words
-   appear in the field as you speak.
+   appear in the field as you speak. In a plain input, if you click or type while a phrase
+   is still being written, the words already there stay and only the following ones are
+   written at the new cursor position.
 4. Click stop to end. If you move to another field while dictating, the extension does not
    pull you back. Plain inputs keep receiving the text in the field you started in; rich
    editors hold it and write it when you return, or, if you stop first, offer it in the
@@ -148,7 +150,7 @@ here. Microphone access is not a manifest permission either; it uses the standar
 npm run dev        # dev build + live reload (Chrome)
 npm run build      # production build → .output/chrome-mv3
 npm run compile    # type-check only (tsc --noEmit)
-npm test           # unit tests for punctuation, spacing and result handling
+npm test           # unit tests for punctuation, spacing, result handling and writing into fields
 npm run zip        # package for distribution
 ```
 
