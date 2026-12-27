@@ -25,9 +25,10 @@ English and 17 other languages.
 - **Smart, per-language output** — numbers and punctuation are written the way the
   language expects, automatically: Persian → ۱۲۳ and نیم‌فاصله, Arabic → ٠١٢٣, everything
   else → Latin. No toggles to fiddle with.
-- **Spoken punctuation commands** — in all of these languages. "comma" (ویرگول) and
-  "semicolon" work anywhere; "period", "new line" and the rest (نقطه، خط جدید، …) work when
-  you pause right after them, so the same words stay words in the middle of a sentence.
+- **Spoken punctuation commands** — in all of these languages. "comma" (ویرگول) works
+  anywhere, and so does "semicolon" where the language has that command (not Japanese or
+  Hindi); "period", "new line" and the rest (نقطه، خط جدید، …) work when you pause right after
+  them, so the same words stay words in the middle of a sentence.
 - **Fully translated UI** — pick the extension's own language independently of the
   language you speak. Right-to-left layouts for Persian and Arabic.
 - **Keyboard shortcut** — `Ctrl+Shift+Y` (`⌘⇧Y` on macOS) starts/stops dictation on the
