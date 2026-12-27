@@ -9,8 +9,8 @@ the installed extension; **source** = taken from the linked external page; **inf
 proven. Nothing here was checked by live dictation.
 
 **Update, same day:** the 0.1.3 checks in §0 item 1 passed (automated, see research-notes §19;
-upload still pending). All ten defects in §1 are fixed as 0.1.4 (committed on the local
-branch `release/0.1.4`, not pushed). wxt, vite and sharp were also updated; `npm audit` now lists five findings,
+0.1.3 was not uploaded on its own). All ten defects in §1 are fixed as 0.1.4 (branch
+`release/0.1.4`; submitted for store review on 27 December 2026). wxt, vite and sharp were also updated; `npm audit` now lists five findings,
 none in shipped code. The text below is the review as it was written.
 
 ## 0. Before anything new

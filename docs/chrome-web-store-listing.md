@@ -100,7 +100,7 @@ Great for writing in Persian and other languages where typing is slower than spe
 
 ---
 
-## Graphics you still need to create (can't be auto-generated)
+## Graphics (already uploaded; reused by every update)
 
 - **Screenshots** — at least 1, up to 5, at **1280×800** or 640×400 PNG/JPEG. Suggested set:
   1. Mic icon on a focused text field on a normal website.

@@ -14,12 +14,8 @@ export default defineConfig({
     // which is exactly when that popup opens — and unlike host_permissions or the `tabs`
     // permission it adds no install warning of its own.
     permissions: ['offscreen', 'storage', 'activeTab'],
-    // NOTE: `host_permissions: ['<all_urls>']` was removed here. It was originally added
-    // alongside the switch to tabs.sendMessage (research-notes § 1d) on the assumption that
-    // delivering a message to our own declaratively-injected content script needs host
-    // access. The Chrome docs never actually say that, so this build exists to test it: the
-    // content script is injected via content_scripts.matches, which is its own grant.
-    // If dictation still reaches the page, the permission was never needed.
+    // No `host_permissions`: content_scripts.matches is its own grant, and messaging our
+    // declaratively injected content script needs nothing more (research-notes § 17).
     // Keyboard shortcut to start/stop dictation on the focused field without the mouse.
     commands: {
       'toggle-dictation': {
