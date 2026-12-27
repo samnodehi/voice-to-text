@@ -45,6 +45,10 @@ export default defineContentScript({
   cssInjectionMode: 'ui',
 
   async main(ctx) {
+    // In an XML or SVG document createElement() yields an element outside the HTML namespace,
+    // which cannot host our shadow root. Those frames are not pages people type into.
+    if (!(document.createElement('div') instanceof HTMLDivElement)) return;
+
     // Never let a storage hiccup stop the content script from loading — fall back to
     // defaults so the icon still works everywhere.
     let settings = await getSettings().catch(() => DEFAULT_SETTINGS);
