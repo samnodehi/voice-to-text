@@ -780,6 +780,14 @@ finalِ خالی فقط وقتی نجات داده می‌شود که تنها �
 و [آینهٔ صفحهٔ سامان](https://github.com/laravelclass/bank-fake-page/blob/35494955db5b966dda1bffe386fc6dc4ec33064c/src/resources/views/shaparak.blade.php).
 اینکه همهٔ درگاه‌ها زیر همین دامنه‌اند استنباط است.
 
+**توقف دیکته:** فوکوسِ کادر رمز یا کارت (یا هر `input`/`textarea` در درگاه) `recognition:stop` با `anySession` می‌فرستد،
+چون کادر کارتِ خیلی از فروشگاه‌ها در قابِ جداست و آن قاب صاحبِ دیکته نیست. offscreen دلیلِ `sensitive-field` را با
+`recognition:ended` برمی‌گرداند تا قابِ صاحبِ دیکته آیکنش را بردارد و دوباره شروع نکند (حدس زدن از روی فوکوسِ خودِ آن
+قاب جواب نمی‌داد: قابِ معمولی را هم حساس می‌گرفت). کادرِ `number` با نشانهٔ کارت هم دیکته را متوقف می‌کند. فقط سندی که کاربر در آن است
+(`document.hasFocus()`) می‌فرستد و بدون سند offscreen ساخته نمی‌شود. برای جابه‌جایی داخل یک shadow root روی خودِ root هم
+گوش داده می‌شود. پوشش داده نمی‌شود: قاب‌های `about:blank`/`srcdoc`، shadow rootِ بسته، و رمزی که با «نمایش رمز» به
+`type=text` تبدیل شده.
+
 **پوشش داده نمی‌شود:** کادری که فقط برچسب یا placeholder آن «شماره کارت» است؛ نام‌های خاص افزونه‌ها (Gravity Forms
 `input_1.1`، Paid Memberships Pro `AccountNumber`، Spree `verification_value`). **رفتارِ ناخواستهٔ پذیرفته‌شده:** نام‌هایی
 مثل `loyaltyCardNumber`، `discard_number`، `gift_card_code` یا `security_code` (که ممکن است کادر کد تأیید باشد) هم

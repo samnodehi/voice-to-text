@@ -34,6 +34,8 @@ export interface StartRecognitionRequest {
 export interface StopRecognitionRequest {
   target: 'background';
   type: 'recognition:stop';
+  /** End whichever session is running, not only one this tab owns. */
+  anySession?: boolean;
 }
 
 /** Content scripts can't call chrome.runtime.openOptionsPage; they ask background to. */
@@ -75,6 +77,7 @@ export interface StopRecognitionCommand {
    * Absent only if the asker is unknown, which means "stop whatever is running".
    */
   source?: RecognitionSource;
+  anySession?: boolean;
 }
 
 export interface RecognitionStartedMessage {
@@ -146,9 +149,10 @@ export interface RecognitionEndedMessage {
    * Why the session ended, so the UI can explain it instead of just going quiet:
    * - 'user-stopped': the user (or their own tab) clicked stop.
    * - 'superseded': another tab started a new session; only one can run at a time.
+   * - 'sensitive-field': the user went into a password or card field, in any frame or tab.
    * Omitted for a plain natural end (e.g. after a fatal recognition error).
    */
-  reason?: 'user-stopped' | 'superseded';
+  reason?: 'user-stopped' | 'superseded' | 'sensitive-field';
 }
 
 export type ExtensionMessage =

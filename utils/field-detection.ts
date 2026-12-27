@@ -62,6 +62,22 @@ export function isEditableField(el: Element | null): el is EditableField {
 }
 
 /**
+ * A field whose contents must never be said aloud to the speech engine. Going into one ends
+ * a running dictation.
+ */
+export function isSensitiveField(el: Element | null): boolean {
+  if (el instanceof HTMLTextAreaElement) return isBankGatewayHost(location.hostname);
+  if (!(el instanceof HTMLInputElement)) return false;
+  return (
+    el.type === 'password' ||
+    isBankGatewayHost(location.hostname) ||
+    // Card numbers and security codes are often number inputs, which dictation never offers.
+    ((TEXT_INPUT_TYPES.has(el.type) || el.type === 'number') &&
+      isPaymentCardField(el.getAttribute('autocomplete') ?? '', el.name, el.id))
+  );
+}
+
+/**
  * The element that actually has focus. document.activeElement stops at the outermost shadow
  * host, so recurse into shadow roots; a closed root (ours) reports as its host.
  */
