@@ -500,8 +500,8 @@ export default defineContentScript({
         return;
       }
       // Re-checked rather than trusted from focus time: a page can change an input's
-      // `type` after the icon is placed, and a field that has since become a password
-      // field must not be dictated into.
+      // `type` after the icon is placed, and a field that has since become a password or
+      // payment-card field must not be dictated into.
       if (!isEditableField(activeField) || !activeField.isConnected) {
         clearActiveField();
         return;

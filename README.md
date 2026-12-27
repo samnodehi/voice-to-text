@@ -115,9 +115,14 @@ here. Microphone access is not a manifest permission either; it uses the standar
 - **Google Docs** — the Docs editor draws text on a `<canvas>` rather than into a real
   editable element, so dictation can't attach to it. Dictate into any normal field and
   paste, or use Docs' own voice typing.
-- **Password fields** — neither the mic icon nor the keyboard shortcut will dictate into
-  one. Dictating a password would send it to the browser's speech engine, which is not a
-  trade anyone should make by accident.
+- **Password and payment-card fields** — neither the mic icon nor the keyboard shortcut
+  will dictate into one, and on Iranian bank gateways (`shaparak.ir`) they stay off for the
+  whole page. Dictating a password or a card number would send it to the browser's speech
+  engine, which is not a trade anyone should make by accident. Elsewhere card fields are
+  recognised by their `autocomplete="cc-…"` mark or their name, so a page that labels one
+  only in visible text will still show the icon. A dictation that is already running keeps
+  going when you click into such a field: it never types there, but stop it before you read
+  a number aloud.
 - **Navigating or reloading ends the session.** Dictation belongs to the page it started
   on, so leaving that page stops it and releases the microphone rather than carrying on
   invisibly.
