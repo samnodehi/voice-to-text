@@ -775,6 +775,8 @@ export default defineContentScript({
           updateIconVisualState();
           mySource = null;
           resetMeter();
+          // "Listening…" must not outlive the session. An error stays: it explains more.
+          if (statusEl.dataset.kind !== 'error') setStatus(tr.t('status.stopped'), 'idle');
           // The engine flushes its un-finalized tail as a final before ending, so whatever
           // is still marked interim here has already been superseded; drop the tracking.
           interimTranscript = '';
