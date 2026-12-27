@@ -134,7 +134,7 @@ function stopLevelMeter() {
 let setupGeneration = 0;
 
 /** Set by stopRecognition() right before it calls .stop(), consumed by the resulting onend. */
-let pendingStopReason: 'user-stopped' | undefined;
+let pendingStopReason: 'user-stopped' | 'sensitive-field' | undefined;
 
 function getRecognitionCtor(): RecognitionCtor | undefined {
   return window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -550,21 +550,25 @@ async function startRecognitionInner(
  */
 function abandonSetup(source: RecognitionSource) {
   if (shouldBeListening) return;
-  emit({ target: 'client', type: 'recognition:ended', source, reason: 'user-stopped' });
+  emit({ target: 'client', type: 'recognition:ended', source, reason: pendingStopReason ?? 'user-stopped' });
 }
 
-function stopRecognition(requester?: RecognitionSource) {
+function stopRecognition(requester?: RecognitionSource, anySession?: boolean) {
   // Only the tab (or the onboarding page) that owns the session may end it. Without this,
   // a stop sent by a page as it unloads could land on a session started in its place. The
   // grain is the tab, not the frame or the document, which is as fine as `RecognitionSource`
   // gets: two sessions from the same tab are indistinguishable here.
-  if (requester && currentSource && !sourcesEqual(requester, currentSource)) return;
+  // `anySession` is the user going into a password or card field, wherever that is.
+  if (!anySession && requester && currentSource && !sourcesEqual(requester, currentSource)) return;
   setupGeneration++;
   shouldBeListening = false;
+  // The owning frame may not be the one the user moved in, so the reason has to travel with
+  // the 'ended'. A later plain stop must not overwrite it.
+  if (anySession) pendingStopReason = 'sensitive-field';
   // Let the real onend handler fire so a single, consistent 'recognition:ended' + stream
   // cleanup happens in one place. If nothing is actually running, there's nothing to stop.
   if (recognition) {
-    pendingStopReason = 'user-stopped';
+    pendingStopReason ??= 'user-stopped';
     recognition.stop();
   }
 }
@@ -575,7 +579,7 @@ browser.runtime.onMessage.addListener((message: unknown) => {
   if (message.type === 'recognition:start') {
     void startRecognition(message.lang, message.source, message.config);
   } else if (message.type === 'recognition:stop') {
-    stopRecognition(message.source);
+    stopRecognition(message.source, message.anySession);
   }
   return undefined;
 });

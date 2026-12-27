@@ -151,6 +151,9 @@ async function deliverToOffscreen(
   message: StartRecognitionRequest | StopRecognitionRequest,
   source: RecognitionSource,
 ): Promise<RecognitionSource> {
+  // Without the offscreen document there is no session, so a stop must not create one:
+  // every visit to a password field asks for a stop.
+  if (message.type === 'recognition:stop' && !(await hasOffscreenDocument())) return source;
   await ensureOffscreenDocument();
   let command: StartRecognitionCommand | StopRecognitionCommand;
   if (message.type === 'recognition:start') {
@@ -164,7 +167,7 @@ async function deliverToOffscreen(
       config: { punctuationCommands: settings.punctuationCommands },
     };
   } else {
-    command = { target: 'offscreen', type: 'recognition:stop', source };
+    command = { target: 'offscreen', type: 'recognition:stop', source, anySession: message.anySession };
   }
   await browser.runtime.sendMessage(command);
   return source;

@@ -328,6 +328,7 @@ export default defineContentScript({
     }
 
     function setActiveField(field: EditableField) {
+      watchShadowRoots(field);
       activeField = field;
       ensureMounted();
       iconEl.hidden = false;
@@ -582,8 +583,8 @@ export default defineContentScript({
       window.clearTimeout(autoHideTimer);
     }
 
-    function sendStop() {
-      const stopRequest: StopRecognitionRequest = { target: 'background', type: 'recognition:stop' };
+    function sendStop(anySession?: boolean) {
+      const stopRequest: StopRecognitionRequest = { target: 'background', type: 'recognition:stop', anySession };
       try {
         browser.runtime.sendMessage(stopRequest).catch(() => {});
       } catch {
@@ -592,8 +593,41 @@ export default defineContentScript({
       }
     }
 
+    /**
+     * Going into a password or card field ends dictation, whether it runs in this frame,
+     * another frame of the page or another tab. Only the document the user is in may ask.
+     */
+    function leaveForSensitiveField(target: EventTarget | undefined) {
+      if (!(target instanceof Element) || !isSensitiveField(target) || !document.hasFocus()) return;
+      pendingRestart = false;
+      clearActiveField(); // does nothing while listening; 'recognition:ended' clears it then
+      sendStop(true);
+    }
+
+    // Focus moving between two fields of one shadow root is never dispatched to the document,
+    // so the roots around a focused field are listened to as well.
+    const watchedRoots = new WeakSet<ShadowRoot>();
+    function watchShadowRoots(element: Element) {
+      for (let root = element.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+        if (root === ui.shadow || watchedRoots.has(root)) continue;
+        watchedRoots.add(root);
+        root.addEventListener(
+          'focusin',
+          (event) => {
+            const focused = event.composedPath()[0];
+            if (focused instanceof Element) watchShadowRoots(focused); // a root inside this one
+            leaveForSensitiveField(focused);
+          },
+          true,
+        );
+      }
+    }
+
     function onFocusIn(event: FocusEvent) {
       if (copying) return;
+      const focused = event.composedPath()[0];
+      if (focused instanceof Element) watchShadowRoots(focused);
+      leaveForSensitiveField(focused);
       if (isListening) {
         // Keep the session locked to the field it started on. Coming back to that field is
         // the moment to write whatever was held while the user typed elsewhere; the delay
@@ -666,6 +700,12 @@ export default defineContentScript({
     window.addEventListener('scroll', scheduleReposition, { capture: true, passive: true });
     window.addEventListener('resize', scheduleReposition, { passive: true });
     attachToFocusedField();
+    // A password or card field can have the focus before these listeners exist (autofocus).
+    const focusedAtStart = deepActiveElement();
+    if (focusedAtStart) {
+      watchShadowRoots(focusedAtStart);
+      leaveForSensitiveField(focusedAtStart);
+    }
 
     // Keyboard-shortcut toggle, delivered by background via tabs.sendMessage.
     function toggleDictation() {
@@ -768,6 +808,12 @@ export default defineContentScript({
           dismissed = false;
           fieldWriter?.reset();
           fieldWriter = null;
+          // The user has gone into a password or card field, here or in another frame: leave
+          // no button behind that would start dictating again, and no restart.
+          if (message.reason === 'sensitive-field' || isSensitiveField(deepActiveElement())) {
+            pendingRestart = false;
+            clearActiveField();
+          }
           // "Copy it from here" matters more than why the session ended.
           if (message.reason === 'superseded' && !held) {
             setStatus(tr.t('status.superseded'), 'idle');
