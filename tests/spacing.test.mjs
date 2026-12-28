@@ -32,6 +32,17 @@ test('opening brackets, quotes and invisible characters need no space', () => {
   assert.equal(joinChunk('the "end"', 'now'), ' now');
 });
 
+test('a straight quote is opening or closing by what precedes it', () => {
+  assert.equal(joinChunk('"', 'hello'), 'hello');
+  assert.equal(joinChunk(' "', 'hello'), 'hello');
+  assert.equal(joinChunk('("', 'hello'), 'hello');
+  assert.equal(joinChunk('o"', 'world'), ' world');
+  assert.equal(joinChunk(".'", 'world'), ' world');
+  for (const before of [':"', '—"', '-"', '="', '/"', '\'"', '\u200f"', '他说"']) {
+    assert.equal(joinChunk(before, 'world'), 'world', JSON.stringify(before));
+  }
+});
+
 test('text after the caret is kept apart', () => {
   assert.equal(joinChunk('', 'hello', 'world'), 'hello ');
   assert.equal(joinChunk('a ', 'b', ' c'), 'b');

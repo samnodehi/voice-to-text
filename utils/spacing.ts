@@ -9,8 +9,9 @@
 
 /** Characters that already separate, or that open something the next word belongs to. */
 const NO_SPACE_AFTER = /[\s\u200B-\u200D\uFEFF([{«“‘]$/u;
-/** A straight quote is an opening one when nothing but space precedes it. */
-const OPENING_QUOTE = /(^|\s)["']$/u;
+const STRAIGHT_QUOTE = /["']$/u;
+/** A straight quote after a word or the end of a phrase closes; anywhere else it opens. */
+const CLOSING_QUOTE = /[\p{L}\p{M}\p{N}.,!?…،؛؟%)\]}»”’]["']$/u;
 /** Punctuation and line breaks that attach to what precedes them. */
 const NO_SPACE_BEFORE = /^[\n.,;:!?،؛؟。、？！：；।)\]}»”’]/u;
 /** Scripts written without spaces between words. Korean is deliberately not one of them. */
@@ -21,6 +22,10 @@ const firstChar = (text: string) => String.fromCodePoint(text.codePointAt(0) ?? 
 const lastChar = (text: string) => Array.from(text.slice(-2)).at(-1) ?? '';
 const unspacedJoin = (left: string, right: string) =>
   UNSPACED.test(lastChar(left)) && UNSPACED.test(firstChar(right));
+// Chinese and Japanese put no space before a quote, so a letter of theirs says nothing.
+const opensQuote = (before: string) =>
+  STRAIGHT_QUOTE.test(before) &&
+  (!CLOSING_QUOTE.test(before) || UNSPACED.test(lastChar(before.slice(0, -1))));
 
 /**
  * `chunk` with the spaces it needs to sit between `before` and `after`. Line breaks are kept;
@@ -33,7 +38,7 @@ export function joinChunk(before: string, chunk: string, after = ''): string {
   const lead =
     before !== '' &&
     !NO_SPACE_AFTER.test(before) &&
-    !OPENING_QUOTE.test(before) &&
+    !opensQuote(before) &&
     !NO_SPACE_BEFORE.test(text) &&
     !unspacedJoin(before, text);
   const trail = WORD_START.test(after) && !text.endsWith('\n') && !unspacedJoin(text, after);

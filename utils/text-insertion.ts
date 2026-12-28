@@ -51,23 +51,24 @@ function userIsElsewhere(field: HTMLElement): boolean {
 }
 
 /**
- * The character on each side of the caret. Chrome does the walking: it knows about line
+ * The text on each side of the caret: two characters before it, because a straight quote
+ * alone does not say whether it opens or closes, and one after. Chrome does the walking: it knows about line
  * breaks, block boundaries and filler nodes, which a hand-written DOM walk gets wrong.
  */
 function neighbours(selection: Selection): { before: string; after: string } {
   const saved = selection.getRangeAt(0).cloneRange();
-  const read = (direction: 'backward' | 'forward') => {
+  const read = (direction: 'backward' | 'forward', characters: number) => {
     selection.removeAllRanges();
     selection.addRange(saved.cloneRange());
     selection.collapse(
       direction === 'backward' ? saved.startContainer : saved.endContainer,
       direction === 'backward' ? saved.startOffset : saved.endOffset,
     );
-    selection.modify('extend', direction, 'character');
+    for (let i = 0; i < characters; i++) selection.modify('extend', direction, 'character');
     return selection.toString();
   };
   try {
-    return { before: read('backward'), after: read('forward') };
+    return { before: read('backward', 2), after: read('forward', 1) };
   } catch {
     return { before: '', after: '' };
   } finally {
@@ -157,6 +158,8 @@ export interface FieldWriter {
   commit(text: string): void;
   /** Write anything still held back. Returns what could not be written ('' when nothing). */
   flush(): string;
+  /** Drop what is held back: the user cleared or closed the transcript. */
+  discardHeld(): void;
   /** Forget the tracked tail without touching the field (session ended). */
   reset(): void;
   /** What actually happened, for the end-of-session diagnostic line. */
@@ -359,6 +362,9 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
       write(sanitize(text), true);
     },
     flush: () => held,
+    discardHeld: () => {
+      held = '';
+    },
     reset: () => {
       anchor = null;
       tail = '';
@@ -409,6 +415,9 @@ function createContentEditableWriter(field: HTMLElement): FieldWriter {
       flush();
     },
     flush,
+    discardHeld: () => {
+      held = '';
+    },
     reset: () => {
       held = '';
     },

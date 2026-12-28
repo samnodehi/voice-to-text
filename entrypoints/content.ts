@@ -274,6 +274,7 @@ export default defineContentScript({
     }
 
     function discardTranscript() {
+      fieldWriter?.discardHeld();
       heldForCopy = false;
       carried = '';
       resetTranscript();
