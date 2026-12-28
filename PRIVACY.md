@@ -33,8 +33,9 @@ never transmitted to us or anyone else, and is removed when you uninstall the ex
   you dictate to storage** — there is no history to look back at. The live popup holds
   dictated text in memory only, so you can read and copy it. Text that exists nowhere else
   (popup-only mode, or text that could not be typed into the field) is kept until you copy
-  it, clear it, close the popup, switch the extension off for that site or change the
-  text-insertion mode; other text is replaced the next time you dictate. All of it is gone
+  it, clear it, close the popup or switch the extension off for that site. If you change the
+  text-insertion mode away from popup-only, uncopied popup-only text is replaced by your next
+  dictation. Other text is replaced the next time you dictate on that page. All of it is gone
   once the page is reloaded or its tab is closed. If you navigate away and come back with
   Back or Forward, the browser may restore the page with that text still in it.
 - Your dictated text is delivered into the field exactly as if you had typed it, which
@@ -96,6 +97,10 @@ website you are using (which that site receives, including words still being rev
 only outbound data flow is the audio that your browser's speech engine sends to its
 provider (Google, in Chrome), as described above — the same thing that happens for any
 website that uses the Web Speech API.
+
+One exception: where the browser does not allow direct clipboard access (for example on a
+page without HTTPS), the popup's Copy button briefly places the text in a hidden box on the
+page in order to copy it, and that site could read it at that moment.
 
 ## Children's privacy
 
