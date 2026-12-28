@@ -173,3 +173,19 @@ test('held text that was discarded is not written or returned later', () => {
     assert.equal(writer.flush(), 'دوستان');
   }
 });
+
+test('only a tail that is still ours counts as showing the phrase', () => {
+  const { field, writer } = start();
+  assert.equal(writer.showsPhrase(), true);
+  field.click(0);
+  assert.equal(writer.showsPhrase(), false);
+  assert.equal(createFieldWriter({}).showsPhrase(), false);
+});
+
+test('reset in the middle of a phrase keeps its words and appends what follows', () => {
+  const { field, writer } = start();
+  writer.reset();
+  writer.setInterim('فردا');
+  writer.commit('فردا');
+  assert.equal(field.value, 'سلام دوستان امروز هوا خوب فردا');
+});

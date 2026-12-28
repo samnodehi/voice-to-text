@@ -160,6 +160,8 @@ export interface FieldWriter {
   flush(): string;
   /** Drop what is held back: the user cleared or closed the transcript. */
   discardHeld(): void;
+  /** True while words of the phrase being recognized are in the field and still replaceable. */
+  showsPhrase(): boolean;
   /** Forget the tracked tail without touching the field (session ended). */
   reset(): void;
   /** What actually happened, for the end-of-session diagnostic line. */
@@ -365,6 +367,7 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
     discardHeld: () => {
       held = '';
     },
+    showsPhrase: () => tail !== '' && field.isConnected && owned(),
     reset: () => {
       anchor = null;
       tail = '';
@@ -418,6 +421,7 @@ function createContentEditableWriter(field: HTMLElement): FieldWriter {
     discardHeld: () => {
       held = '';
     },
+    showsPhrase: () => false,
     reset: () => {
       held = '';
     },

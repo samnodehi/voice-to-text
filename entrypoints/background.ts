@@ -101,7 +101,8 @@ function trackActiveSource(
     | RecognitionResultMessage
     | RecognitionLevelMessage
     | RecognitionErrorMessage
-    | RecognitionEndedMessage,
+    | RecognitionEndedMessage
+    | RecognitionDiscardedMessage,
 ) {
   if (message.type === 'recognition:started') {
     activeSource = message.source;
@@ -135,7 +136,7 @@ function deriveSource(sender: Browser.runtime.MessageSender): RecognitionSource 
 let relayQueue: Promise<unknown> = Promise.resolve();
 
 async function relayToOffscreen(
-  message: StartRecognitionRequest | StopRecognitionRequest,
+  message: StartRecognitionRequest | StopRecognitionRequest | DiscardPhraseRequest,
   source: RecognitionSource,
 ): Promise<RecognitionSource> {
   const mine = relayQueue.then(
@@ -148,14 +149,14 @@ async function relayToOffscreen(
 }
 
 async function deliverToOffscreen(
-  message: StartRecognitionRequest | StopRecognitionRequest,
+  message: StartRecognitionRequest | StopRecognitionRequest | DiscardPhraseRequest,
   source: RecognitionSource,
 ): Promise<RecognitionSource> {
   // Without the offscreen document there is no session, so a stop must not create one:
   // every visit to a password field asks for a stop.
-  if (message.type === 'recognition:stop' && !(await hasOffscreenDocument())) return source;
+  if (message.type !== 'recognition:start' && !(await hasOffscreenDocument())) return source;
   await ensureOffscreenDocument();
-  let command: StartRecognitionCommand | StopRecognitionCommand;
+  let command: StartRecognitionCommand | StopRecognitionCommand | DiscardPhraseCommand;
   if (message.type === 'recognition:start') {
     // Offscreen can't read chrome.storage; hand it the settings it needs here.
     const settings = await getSettings();
@@ -166,8 +167,11 @@ async function deliverToOffscreen(
       source,
       config: { punctuationCommands: settings.punctuationCommands },
     };
+  } else if (message.type === 'recognition:discard') {
+    command = { target: 'offscreen', type: 'recognition:discard', source };
   } else {
-    command = { target: 'offscreen', type: 'recognition:stop', source, anySession: message.anySession };
+    const { anySession, discard } = message;
+    command = { target: 'offscreen', type: 'recognition:stop', source, anySession, discard };
   }
   await browser.runtime.sendMessage(command);
   return source;

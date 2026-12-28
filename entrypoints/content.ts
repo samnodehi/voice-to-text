@@ -82,7 +82,7 @@ export default defineContentScript({
       if (isDisabledHere()) {
         if (isListening) {
           dismissed = true;
-          sendStop();
+          sendStop({ discard: true });
         }
         discardTranscript();
         clearActiveField();
@@ -203,6 +203,8 @@ export default defineContentScript({
         iconEl.addEventListener('click', onIconClick);
         copyBtn.addEventListener('click', onCopyClick);
         clearBtn.addEventListener('click', () => {
+          // The phrase being recognized is dropped at its source; see 'recognition:discarded'.
+          if (isListening) sendToBackground({ target: 'background', type: 'recognition:discard' });
           discardTranscript();
           if (!activeField) closePopup();
         });
@@ -210,7 +212,7 @@ export default defineContentScript({
           if (isListening) {
             dismissed = true;
             pendingRestart = false;
-            sendStop();
+            sendStop({ discard: true });
           }
           // Closing is the user saying they are done with whatever is in here.
           discardTranscript();
@@ -584,10 +586,13 @@ export default defineContentScript({
       window.clearTimeout(autoHideTimer);
     }
 
-    function sendStop(anySession?: boolean) {
-      const stopRequest: StopRecognitionRequest = { target: 'background', type: 'recognition:stop', anySession };
+    function sendStop(options?: { anySession?: boolean; discard?: boolean }) {
+      sendToBackground({ target: 'background', type: 'recognition:stop', ...options });
+    }
+
+    function sendToBackground(request: StopRecognitionRequest | DiscardPhraseRequest) {
       try {
-        browser.runtime.sendMessage(stopRequest).catch(() => {});
+        browser.runtime.sendMessage(request).catch(() => {});
       } catch {
         // An orphaned content script (extension reloaded or updated under us) throws
         // synchronously instead of rejecting. There is no session of ours left to stop.
@@ -602,7 +607,7 @@ export default defineContentScript({
       if (!(target instanceof Element) || !isSensitiveField(target) || !document.hasFocus()) return;
       pendingRestart = false;
       clearActiveField(); // does nothing while listening; 'recognition:ended' clears it then
-      sendStop(true);
+      sendStop({ anySession: true });
     }
 
     // Focus moving between two fields of one shadow root is never dispatched to the document,
@@ -758,6 +763,18 @@ export default defineContentScript({
           } catch (error) {
             console.warn('[voice-to-text] could not write into this field', error);
           }
+          break;
+        case 'recognition:discarded':
+          // Words already showing in the field are the page's: they get their final form
+          // (spoken punctuation, digits). Everything else of the phrase is dropped.
+          try {
+            if (message.finalText && fieldWriter?.showsPhrase()) fieldWriter.commit(message.finalText);
+          } catch (error) {
+            console.warn('[voice-to-text] could not write into this field', error);
+          }
+          // Also drops whatever of the phrase was still on its way to the popup.
+          discardTranscript();
+          fieldWriter?.reset();
           break;
         case 'recognition:error': {
           // 'no-speech' fires on every natural pause and 'aborted' on a normal stop — they
