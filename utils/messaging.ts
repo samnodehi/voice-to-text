@@ -36,6 +36,14 @@ export interface StopRecognitionRequest {
   type: 'recognition:stop';
   /** End whichever session is running, not only one this tab owns. */
   anySession?: boolean;
+  /** Throw away what has not been finalized instead of committing it. */
+  discard?: boolean;
+}
+
+/** Throw away the phrase being recognized and go on listening (the popup's Clear). */
+export interface DiscardPhraseRequest {
+  target: 'background';
+  type: 'recognition:discard';
 }
 
 /** Content scripts can't call chrome.runtime.openOptionsPage; they ask background to. */
@@ -78,6 +86,25 @@ export interface StopRecognitionCommand {
    */
   source?: RecognitionSource;
   anySession?: boolean;
+  discard?: boolean;
+}
+
+export interface DiscardPhraseCommand {
+  target: 'offscreen';
+  type: 'recognition:discard';
+  source: RecognitionSource;
+}
+
+/**
+ * The phrase is gone: every result of it was sent before this message, and nothing of it
+ * follows.
+ */
+export interface RecognitionDiscardedMessage {
+  target: 'client';
+  type: 'recognition:discarded';
+  source: RecognitionSource;
+  /** What had been heard of it, as a final: only for words already showing in a field. */
+  finalText: string;
 }
 
 export interface RecognitionStartedMessage {
@@ -158,16 +185,19 @@ export interface RecognitionEndedMessage {
 export type ExtensionMessage =
   | StartRecognitionRequest
   | StopRecognitionRequest
+  | DiscardPhraseRequest
   | OpenOptionsRequest
   | OpenOnboardingRequest
   | StartRecognitionCommand
   | StopRecognitionCommand
+  | DiscardPhraseCommand
   | ToggleDictationCommand
   | RecognitionStartedMessage
   | RecognitionResultMessage
   | RecognitionLevelMessage
   | RecognitionErrorMessage
-  | RecognitionEndedMessage;
+  | RecognitionEndedMessage
+  | RecognitionDiscardedMessage;
 
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   return (

@@ -82,6 +82,8 @@ let audioStream: MediaStream | null = null;
 let currentSource: RecognitionSource | null = null;
 /** Commits the running session's un-finalized words; for when it is cut off from outside. */
 let flushCurrentSession: (() => void) | null = null;
+/** Drops the running session's un-finalized words and cuts the engine off; false if it has none. */
+let abandonCurrentPhrase: (() => boolean) | null = null;
 let shouldBeListening = false;
 let lastErrorCode: RecognitionErrorCode | null = null;
 let restartTimestamps: number[] = [];
@@ -194,7 +196,8 @@ function emit(
     | RecognitionResultMessage
     | RecognitionLevelMessage
     | RecognitionErrorMessage
-    | RecognitionEndedMessage,
+    | RecognitionEndedMessage
+    | RecognitionDiscardedMessage,
 ) {
   browser.runtime.sendMessage(message).catch((error) => {
     // Usually benign (the client tab closed mid-session), but a failure here means a
@@ -354,6 +357,8 @@ async function startRecognitionInner(
   let silenceSince: number | null = null;
   const speechClock = createSpeechClock(SILENCE_LEVEL);
   let lastTranscript = '';
+  /** The open phrase was thrown away: nothing more of this run is wanted. */
+  let phraseAbandoned = false;
 
   const instance = new Ctor();
   instance.lang = lang;
@@ -376,6 +381,9 @@ async function startRecognitionInner(
   };
 
   instance.onresult = (event: SpeechRecognitionEvent) => {
+    // abort() does nothing to an engine that is already stopping, which goes on to report
+    // the phrase; and a result can be on its way when it does take effect.
+    if (phraseAbandoned) return;
     lastErrorCode = null;
     // A result means this session is productive. Clearing the restart budget here is the
     // difference between "guard against a broken loop" and "shut the user up mid-dictation
@@ -401,6 +409,7 @@ async function startRecognitionInner(
   };
 
   instance.onerror = (event: SpeechRecognitionErrorEvent) => {
+    if (phraseAbandoned && event.error === 'aborted') return;
     lastErrorCode = (event.error as RecognitionErrorCode) || 'unknown';
     stats.errors.push(lastErrorCode);
     // 'no-speech' fires on every natural pause and 'aborted' on a normal stop; logging those
@@ -422,6 +431,20 @@ async function startRecognitionInner(
     const finalText = accumulator.takePendingFinal();
     if (!finalText) return;
     emit({ target: 'client', type: 'recognition:result', source, finalText, interimText: '' });
+  };
+
+  /**
+   * The user cleared or closed the transcript. Only cutting the engine off keeps the phrase
+   * from coming back: its later text cannot be told apart from what is said afterwards.
+   */
+  const abandonPhrase = () => {
+    const finalText = accumulator.takePendingFinal();
+    if (!finalText) return false;
+    emit({ target: 'client', type: 'recognition:discarded', source, finalText });
+    lastTranscript = '';
+    phraseAbandoned = true;
+    instance.abort();
+    return true;
   };
 
   /**
@@ -455,6 +478,7 @@ async function startRecognitionInner(
     // A superseded instance owns nothing any more: letting its late onend run would stop
     // the live session's microphone and send a second 'ended' for it.
     if (recognition !== instance) return;
+    phraseAbandoned = false;
     const isFatal = lastErrorCode !== null && FATAL_ERRORS.has(lastErrorCode);
     const trackStillLive = track.readyState === 'live';
     flushPendingInterim();
@@ -536,6 +560,7 @@ async function startRecognitionInner(
 
   recognition = instance;
   flushCurrentSession = flushPendingInterim;
+  abandonCurrentPhrase = abandonPhrase;
   // Deliberately unguarded: a synchronous throw propagates to startRecognition's catch,
   // which stops the stream and emits the error + 'ended' this session still owes its
   // client. Swallowing it here left the microphone open and the UI stuck on "starting".
@@ -553,7 +578,13 @@ function abandonSetup(source: RecognitionSource) {
   emit({ target: 'client', type: 'recognition:ended', source, reason: pendingStopReason ?? 'user-stopped' });
 }
 
-function stopRecognition(requester?: RecognitionSource, anySession?: boolean) {
+function discardPhrase(requester: RecognitionSource) {
+  if (currentSource && !sourcesEqual(requester, currentSource)) return;
+  if (recognition && abandonCurrentPhrase?.()) return;
+  emit({ target: 'client', type: 'recognition:discarded', source: requester, finalText: '' });
+}
+
+function stopRecognition(requester?: RecognitionSource, anySession?: boolean, discard?: boolean) {
   // Only the tab (or the onboarding page) that owns the session may end it. Without this,
   // a stop sent by a page as it unloads could land on a session started in its place. The
   // grain is the tab, not the frame or the document, which is as fine as `RecognitionSource`
@@ -569,7 +600,8 @@ function stopRecognition(requester?: RecognitionSource, anySession?: boolean) {
   // cleanup happens in one place. If nothing is actually running, there's nothing to stop.
   if (recognition) {
     pendingStopReason ??= 'user-stopped';
-    recognition.stop();
+    // With nothing to throw away, stop() lets the engine finish what it has heard.
+    if (!(discard && abandonCurrentPhrase?.())) recognition.stop();
   }
 }
 
@@ -579,7 +611,9 @@ browser.runtime.onMessage.addListener((message: unknown) => {
   if (message.type === 'recognition:start') {
     void startRecognition(message.lang, message.source, message.config);
   } else if (message.type === 'recognition:stop') {
-    stopRecognition(message.source, message.anySession);
+    stopRecognition(message.source, message.anySession, message.discard);
+  } else if (message.type === 'recognition:discard') {
+    discardPhrase(message.source);
   }
   return undefined;
 });
