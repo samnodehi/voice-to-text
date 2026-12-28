@@ -40,16 +40,10 @@
   (research-notes § ۲۰). تلاش دوم در Google Translate کامل نوشت. اگر تکرار شد: **افزونه را reload نکن**، توقف را
   بزن و خط `session ended {...}` را از کنسول offscreen بردار. بعد از آن دربارهٔ watchdog و مهلتِ `stop()` تصمیم
   گرفته شود.
-- **🟡 ۰.۱.۴ در ۲۷ دسامبر ۲۰۲۶ برای بازبینی فروشگاه ارسال شد** (شامل اصلاح‌های ۰.۱.۳). تا پایان بازبینی بستهٔ
-  تازه آپلود نشود. شاخهٔ `release/0.1.4` push شده و PR آن باز است؛ تا انتشار ادغام نشود. اگر رد شد، متن ایمیل گوگل لازم است.
-- **بعد از انتشار ۰.۱.۴: یک جمله به PRIVACY.md اضافه شود** — «آیکن میکروفون روی فیلد رمز عبور پیشنهاد
-  نمی‌شود». عمداً **الان** اضافه نشده: آدرس سیاست، شاخهٔ `main` را سرو می‌کند و نسخهٔ زندهٔ فروشگاه ۰.۱.۲ است،
-  پس نوشتنش امروز یعنی ادعای محافظتی که کاربرانِ فعلی هنوز ندارند.
-- **بعد از انتشار ۰.۱.۴ در PRIVACY.md:** «automatic-punctuation on/off» و پرچم «already granted microphone access»
-  حذف شوند (۰.۱.۴ مقدار قدیمی‌شان را هنگام به‌روزرسانی پاک می‌کند)، و جملهٔ پاپ‌آپ این شود: "The live popup holds
-  dictated text in memory only, so you can read and copy it. Text that exists nowhere else (popup-only mode, or
-  text that could not be typed into the field) is kept until you copy it, clear it or close the popup; other text
-  is replaced the next time you dictate. All of it is gone when you leave the page."
+- **۰.۱.۴ منتشر شده است** (داشبورد، ۲۸ دسامبر ۲۰۲۶). PRIVACY.md با آن هماهنگ شد؛ تا PR ادغام نشود، `main`
+  (که آدرس سیاست آن را سرو می‌کند) متن قدیمی را دارد.
+- **برای ۰.۱.۵ (از تطبیق PRIVACY.md با کد، ۲۸ دسامبر):** `pagehide` متنِ نگه‌داشتهٔ پاپ‌آپ را پاک نمی‌کند، پس با
+  Back ممکن است برگردد (سیاست همین را می‌گوید)؛ و متنِ تایپ‌نشده‌ای که وسط دیکته Clear شده می‌تواند دوباره ظاهر شود.
 - **پیش از آپلود بعدی، تب Privacy داشبورد بازبینی شود:** از ژانویهٔ ۲۰۲۷ قواعد افشای داده عوض می‌شود
   (`docs/upgrade-review.md` § ۰)؛ راهنمای «does not collect» در `docs/chrome-web-store-listing.md` هم با آن.
 - **تأخیر شروع دیکته (دیده‌شده در ۰.۱.۴، کد این مسیر تغییر نکرده):** در ۱۶ اجرا از کلیک تا «Listening…» بین

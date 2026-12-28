@@ -1,6 +1,6 @@
 # Privacy Policy — Voice to Text
 
-_Last updated: 1 November 2026_
+_Last updated: 28 December 2026_
 
 Voice to Text is a browser extension that turns speech into text in the field you're
 typing in. This policy explains exactly what it does and does not do with your data.
@@ -19,9 +19,8 @@ typing in. This policy explains exactly what it does and does not do with your d
 ## What the extension stores
 
 The extension saves your **settings** (spoken language, interface language, theme,
-text-insertion mode, spoken-punctuation on/off, automatic-punctuation on/off, and the list
-of sites where you've turned the mic icon off), plus a single yes/no flag recording that
-you have already granted microphone access, so the welcome page doesn't ask again. That is
+text-insertion mode, spoken-punctuation on/off, and the list of sites where you've turned
+the mic icon off). That is
 everything it stores — **no transcripts and no audio are ever saved**. All of it lives in
 your browser's local extension storage (`chrome.storage.local`) **on your own device**, is
 never transmitted to us or anyone else, and is removed when you uninstall the extension.
@@ -31,9 +30,13 @@ never transmitted to us or anyone else, and is removed when you uninstall the ex
 - The microphone is activated **only when you start dictation** and is released as soon as
   you stop.
 - The extension does **not** record, save, or upload audio files, and **never writes what
-  you dictate to storage** — there is no history to look back at. The live popup holds the
-  current session's text in memory only, so you can read and copy it; it is replaced the
-  next time you dictate, cleared by the Clear button, and gone when you leave the page.
+  you dictate to storage** — there is no history to look back at. The live popup holds
+  dictated text in memory only, so you can read and copy it. Text that exists nowhere else
+  (popup-only mode, or text that could not be typed into the field) is kept until you copy
+  it, clear it, close the popup, switch the extension off for that site or change the
+  text-insertion mode; other text is replaced the next time you dictate. All of it is gone
+  once the page is reloaded or its tab is closed. If you navigate away and come back with
+  Back or Forward, the browser may restore the page with that text still in it.
 - Your dictated text is delivered into the field exactly as if you had typed it, which
   means the website you are typing on sees it the same way it sees anything you type.
 - Transcription is performed by your **browser's built-in Web Speech API**, not by us.
@@ -44,21 +47,24 @@ never transmitted to us or anyone else, and is removed when you uninstall the ex
   extension adds, controls, or has access to. The extension merely receives the text result
   and puts it in your field. On other Chromium browsers (Edge, Brave and the like) the
   built-in engine — and therefore where the audio goes — is that browser's, not ours, and
-  is governed by that browser's own privacy policy. When a browser can transcribe entirely
-  on the device, the extension asks it to do so, and then no audio leaves your machine at
-  all.
+  is governed by that browser's own privacy policy. When your browser reports that
+  on-device recognition is already installed and available for your language, the
+  extension asks it to use that, and then no audio leaves your machine. The extension does
+  not download the on-device language itself.
 
 ## Permissions and why they exist
 
 The extension requests **no host permissions**. Its manifest asks for exactly three
-extension permissions, plus the microphone:
+extension permissions. Microphone access is not one of them: your browser asks you for it
+separately.
 
 - **Microphone** — to hear your speech while dictating (requested once, the first time).
 - **`storage`** — to save your settings locally, as described above.
 - **`offscreen`** — to run the microphone and the browser's speech engine in a hidden
-  document that belongs to the extension itself. This is the only place a Manifest V3
-  extension is allowed to keep a live audio stream; it is not a web page, and nothing from
-  the site you are on is sent to it.
+  document that belongs to the extension itself. The
+  extension's background worker cannot hold a live audio stream, so this hidden document
+  holds it while you dictate on a web page. It is not a web page, and nothing from the site
+  you are on is sent to it.
 - **`activeTab`** — so the toolbar popup can read the address of the tab you are currently
   on, and nothing more. That is what lets you switch the mic icon off for one particular
   site. It is granted only at the moment you invoke the extension yourself — opening that
@@ -77,14 +83,19 @@ To be exact about what that script does on a page, it:
 - while you dictate, reads the text already in **that one field** — it has to, to add your
   next words in the right place without disturbing what you typed yourself.
 
+The mic icon is not offered on password fields. (If a page's "show password" control turns
+the box into an ordinary text box, the extension treats it as one.)
+
 That is all. It does not look at the rest of the page, and nothing it reads is collected,
 stored, or sent anywhere — not to us, and not to anyone else.
 
 ## Data sharing
 
-The extension shares **no data** with the developer or any third party. The only outbound
-data flow that occurs is the audio that **Chrome's own** speech engine sends to Google, as
-described above — the same thing that happens for any website that uses the Web Speech API.
+The extension shares **no data** with the developer. Apart from the text typed into the
+website you are using (which that site receives, including words still being revised), the
+only outbound data flow is the audio that your browser's speech engine sends to its
+provider (Google, in Chrome), as described above — the same thing that happens for any
+website that uses the Web Speech API.
 
 ## Children's privacy
 
