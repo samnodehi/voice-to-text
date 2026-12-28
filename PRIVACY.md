@@ -37,7 +37,9 @@ never transmitted to us or anyone else, and is removed when you uninstall the ex
   text-insertion mode away from popup-only, uncopied popup-only text is replaced by your next
   dictation. Other text is replaced the next time you dictate on that page. All of it is gone
   once the page is reloaded or its tab is closed. If you navigate away and come back with
-  Back or Forward, the browser may restore the page with that text still in it.
+  Back or Forward, the browser may restore the page with that text still in it. Pressing Clear
+  while dictation is still running does not always discard words that are still waiting to be
+  typed: they can be typed, or shown in the popup again, when dictation stops.
 - Your dictated text is delivered into the field exactly as if you had typed it, which
   means the website you are typing on sees it the same way it sees anything you type.
 - Transcription is performed by your **browser's built-in Web Speech API**, not by us.
