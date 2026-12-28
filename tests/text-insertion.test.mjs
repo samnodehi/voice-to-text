@@ -160,3 +160,16 @@ test('the same words earlier in the field do not count as still written', () => 
   writer.commit('I want to go');
   assert.equal(field.value, 'I told you to go. I want to go');
 });
+
+test('held text that was discarded is not written or returned later', () => {
+  for (const field of [new FakeTextArea(), {}]) {
+    field.isConnected = false;
+    const writer = createFieldWriter(field);
+    writer.commit('سلام');
+    assert.equal(writer.flush(), 'سلام');
+    writer.discardHeld();
+    assert.equal(writer.flush(), '');
+    writer.commit('دوستان');
+    assert.equal(writer.flush(), 'دوستان');
+  }
+});
