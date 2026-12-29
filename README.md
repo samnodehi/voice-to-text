@@ -115,13 +115,15 @@ here. Microphone access is not a manifest permission either; it uses the standar
 - **Google Docs** — the Docs editor draws text on a `<canvas>` rather than into a real
   editable element, so dictation can't attach to it. Dictate into any normal field and
   paste, or use Docs' own voice typing.
-- **Password and payment-card fields** — neither the mic icon nor the keyboard shortcut
-  will dictate into one, and on Iranian bank gateways (`shaparak.ir`) they stay off for the
-  whole page. Dictating a password or a card number would send it to the browser's speech
+- **Password and payment-card fields** — the mic icon is not offered on a password field.
+  From version 0.1.5, neither the icon nor the keyboard shortcut will dictate into a
+  password or payment-card field, and on Iranian bank gateways (`shaparak.ir`) they stay off
+  for the whole page (version 0.1.4 and earlier do not do this for card fields or gateways).
+  Dictating a password or a card number would send it to the browser's speech
   engine, which is not a trade anyone should make by accident. Elsewhere card fields are
   recognised by their `autocomplete="cc-…"` mark or their name, so a page that labels one
-  only in visible text will still show the icon. Moving into such a field stops a dictation
-  that is already running, also one in another frame or tab. This is a safeguard, not a
+  only in visible text will still show the icon. Moving into a password field, or a card field
+  you type in, stops a dictation that is already running, also one in another frame or tab. This is a safeguard, not a
   guarantee: a password switched to visible text counts as an ordinary field, and fields
   inside closed shadow roots or blank (`about:blank` / `srcdoc`) frames are not noticed.
 - **Navigating or reloading ends the session.** Dictation belongs to the page it started
@@ -138,8 +140,8 @@ here. Microphone access is not a manifest permission either; it uses the standar
   text is inserted when the engine finalizes a phrase instead, because continuously
   rewriting a live tail in an editor that reformats as you type risks destroying your own
   text. Stopping dictation loses nothing: the un-finalized tail is committed before the
-  session ends. **Clear** drops what has not been written yet; it does not delete text
-  already in the field.
+  session ends. From version 0.1.5, **Clear** drops what has not been written yet; it does
+  not delete text already in the field.
 - **Recognition accuracy** depends on the browser's built-in speech engine, your
   microphone, and background noise — it varies by language and accent.
 
