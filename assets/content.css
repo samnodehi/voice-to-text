@@ -229,9 +229,12 @@
   align-self: center;
 }
 
+/*
+ * A fixed height: a box that grew as words arrived moved the buttons from under the pointer.
+ * It gives way only in a window too short for the popup.
+ */
 .vtt-transcript {
-  min-height: 3.4em;
-  max-height: 9em;
+  height: clamp(3.4em, 100vh - 400px, 7em);
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-word;

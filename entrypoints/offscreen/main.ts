@@ -82,8 +82,8 @@ let audioStream: MediaStream | null = null;
 let currentSource: RecognitionSource | null = null;
 /** Commits the running session's un-finalized words; for when it is cut off from outside. */
 let flushCurrentSession: (() => void) | null = null;
-/** Drops the running session's un-finalized words and cuts the engine off; false if it has none. */
-let abandonCurrentPhrase: (() => boolean) | null = null;
+/** Drops what the running session has not finalized and cuts the engine off. */
+let abandonCurrentPhrase: (() => void) | null = null;
 let shouldBeListening = false;
 let lastErrorCode: RecognitionErrorCode | null = null;
 let restartTimestamps: number[] = [];
@@ -435,16 +435,17 @@ async function startRecognitionInner(
 
   /**
    * The user cleared or closed the transcript. Only cutting the engine off keeps the phrase
-   * from coming back: its later text cannot be told apart from what is said afterwards.
+   * from coming back: its later text cannot be told apart from what is said afterwards. It is
+   * cut off even with nothing reported yet, because words already spoken may still be on the way.
    */
   const abandonPhrase = () => {
     const finalText = accumulator.takePendingFinal();
-    if (!finalText) return false;
     emit({ target: 'client', type: 'recognition:discarded', source, finalText });
     lastTranscript = '';
     phraseAbandoned = true;
+    // A cut the user asked for is no sign of an engine that cannot stay up.
+    restartTimestamps = [];
     instance.abort();
-    return true;
   };
 
   /**
@@ -466,6 +467,8 @@ async function startRecognitionInner(
 
   /** Resume the same engine on the same track; false if it refused. */
   const resume = () => {
+    // After a cut that found the engine already down, no onend comes to lift this.
+    phraseAbandoned = false;
     try {
       instance.start(track);
       return true;
@@ -580,8 +583,8 @@ function abandonSetup(source: RecognitionSource) {
 
 function discardPhrase(requester: RecognitionSource) {
   if (currentSource && !sourcesEqual(requester, currentSource)) return;
-  if (recognition && abandonCurrentPhrase?.()) return;
-  emit({ target: 'client', type: 'recognition:discarded', source: requester, finalText: '' });
+  if (recognition) abandonCurrentPhrase?.();
+  else emit({ target: 'client', type: 'recognition:discarded', source: requester, finalText: '' });
 }
 
 function stopRecognition(requester?: RecognitionSource, anySession?: boolean, discard?: boolean) {
@@ -600,8 +603,9 @@ function stopRecognition(requester?: RecognitionSource, anySession?: boolean, di
   // cleanup happens in one place. If nothing is actually running, there's nothing to stop.
   if (recognition) {
     pendingStopReason ??= 'user-stopped';
-    // With nothing to throw away, stop() lets the engine finish what it has heard.
-    if (!(discard && abandonCurrentPhrase?.())) recognition.stop();
+    // stop() lets the engine finish what it has heard; a discard wants none of it.
+    if (discard) abandonCurrentPhrase?.();
+    else recognition.stop();
   }
 }
 
