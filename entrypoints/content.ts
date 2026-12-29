@@ -572,11 +572,9 @@ export default defineContentScript({
           source: placeholderSource,
         };
         const resolved = await browser.runtime.sendMessage(startRequest);
-        if (isRecognitionSource(resolved)) {
-          mySource = resolved;
-        } else {
-          console.warn('[voice-to-text] background did not return a valid source; results will be ignored');
-        }
+        // Background answers nothing when it could not start the session.
+        if (!isRecognitionSource(resolved)) throw new Error('background did not return a source');
+        mySource = resolved;
       } catch (error) {
         console.error('[voice-to-text] starting recognition failed', error);
         isListening = false;
