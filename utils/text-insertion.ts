@@ -77,9 +77,73 @@ function neighbours(selection: Selection): { before: string; after: string } {
   }
 }
 
+/** A caret as plain values: a live Range slides to the start when an editor redraws. */
+interface Caret {
+  node: Node;
+  offset: number;
+}
+
+/** The caret, if it is inside `field`. */
+function caretIn(field: HTMLElement): Caret | null {
+  try {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    if (!field.contains(range.commonAncestorContainer)) return null;
+    return { node: range.endContainer, offset: range.endOffset };
+  } catch {
+    return null;
+  }
+}
+
+/** The editor being dictated into, and where its caret last was. */
+let tracked: { field: HTMLElement; caret: Caret | null } | null = null;
+let watchingSelection = false;
+
+/**
+ * Follows the caret while the user moves it and types, so that writing can go on from there
+ * after a click elsewhere has taken the selection out of the editor. One listener per frame.
+ */
+function trackCaret(field: HTMLElement) {
+  tracked = { field, caret: caretIn(field) };
+  if (watchingSelection || typeof document === 'undefined') return;
+  watchingSelection = true;
+  document.addEventListener('selectionchange', () => {
+    if (!tracked) return;
+    tracked.caret = caretIn(tracked.field) ?? tracked.caret;
+  });
+}
+
+/** True when the caret has nothing of `field`'s text before it, which is where focus() puts it. */
+function caretAtStart(field: HTMLElement): boolean {
+  const caret = caretIn(field);
+  if (!caret) return true;
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(field);
+    range.setEnd(caret.node, caret.offset);
+    return range.toString() === '';
+  } catch {
+    return true;
+  }
+}
+
+/** Puts the caret back where it was; false when that place no longer exists. */
+function restoreCaret(field: HTMLElement, selection: Selection, caret: Caret | null): boolean {
+  if (!caret?.node.isConnected || !field.contains(caret.node)) return false;
+  try {
+    selection.collapse(caret.node, caret.offset);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** True when `text` reached the editor (or there was nothing to write). */
 function insertIntoContentEditable(field: HTMLElement, text: string): boolean {
   if (!field.isConnected || userIsElsewhere(field)) return false;
+  // Read before focus(): focusing an editor the selection has left puts the caret at its start.
+  const caretInField = caretIn(field) !== null;
   field.focus();
   // A hidden or inert editor ignores focus(), and execCommand would then type into whatever
   // really has it.
@@ -88,14 +152,12 @@ function insertIntoContentEditable(field: HTMLElement, text: string): boolean {
   const selection = window.getSelection();
   if (!selection) return false;
 
-  let caretInField = false;
-  try {
-    caretInField =
-      selection.rangeCount > 0 && field.contains(selection.getRangeAt(0).commonAncestorContainer);
-  } catch {
-    caretInField = false;
+  // An editor that redrew while the selection was away may have put its own caret back on
+  // focus(); one left at the very start was not put there by anyone.
+  const lastCaret = tracked?.field === field ? tracked.caret : null;
+  if (!caretInField && !restoreCaret(field, selection, lastCaret) && caretAtStart(field)) {
+    if (!collapseCaretToEnd(field, selection)) return false;
   }
-  if (!caretInField && !collapseCaretToEnd(field, selection)) return false;
 
   let piece: string;
   try {
@@ -396,14 +458,15 @@ function createInputWriter(field: HTMLInputElement | HTMLTextAreaElement): Field
  * middle of the user's own sentence. Live word-by-word is a nicety; corrupting the message
  * someone is about to send is not an acceptable price for it.
  *
- * So rich editors get committed text only. Nothing is lost — the engine flushes its
- * un-finalized tail before any session ends — it just arrives a phrase at a time.
+ * So rich editors get committed text only. Stopping loses nothing — the engine flushes its
+ * un-finalized tail before the session ends — it just arrives a phrase at a time.
  */
 function createContentEditableWriter(field: HTMLElement): FieldWriter {
   let commits = 0;
   let interimCalls = 0;
   /** Text that arrived while the user was typing somewhere else. */
   let held = '';
+  trackCaret(field);
   const flush = () => {
     if (held && insertIntoContentEditable(field, held)) held = '';
     return held;

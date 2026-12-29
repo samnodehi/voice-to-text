@@ -135,8 +135,9 @@ here. Microphone access is not a manifest permission either; it uses the standar
   each word appears as you say it. Inside rich `contenteditable` editors (Gmail, Slack, …)
   text is inserted when the engine finalizes a phrase instead, because continuously
   rewriting a live tail in an editor that reformats as you type risks destroying your own
-  text. Nothing is lost either way — the engine commits its un-finalized tail before any
-  session ends.
+  text. Stopping dictation loses nothing: the un-finalized tail is committed before the
+  session ends. **Clear** drops what has not been written yet; it does not delete text
+  already in the field.
 - **Recognition accuracy** depends on the browser's built-in speech engine, your
   microphone, and background noise — it varies by language and accent.
 

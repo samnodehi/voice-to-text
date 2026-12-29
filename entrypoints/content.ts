@@ -4,6 +4,8 @@ const ICON_SIZE = 34;
 const ICON_GAP = 6; // gap between the field edge and the icon (icon sits OUTSIDE the field)
 const POPUP_HEIGHT_ESTIMATE = 240;
 const AUTO_HIDE_DELAY_MS = 1500;
+/** How long to hold results back for the answer to a discard before assuming it was lost. */
+const DISCARD_ANSWER_MS = 2000;
 const METER_BARS = 22;
 /**
  * The popup is a live preview, not a document viewer. Re-writing an ever-growing string into
@@ -105,6 +107,8 @@ export default defineContentScript({
     let carried = '';
     /** The popup was closed mid-dictation: what still arrives for it is not kept. */
     let dismissed = false;
+    /** Set from a Clear until it is answered: what arrives meanwhile was said before it. */
+    let discardPending: ReturnType<typeof setTimeout> | undefined;
     let copying = false;
     /** Writes into the focused field, keeping the still-revising tail replaceable. */
     let fieldWriter: FieldWriter | null = null;
@@ -204,7 +208,11 @@ export default defineContentScript({
         copyBtn.addEventListener('click', onCopyClick);
         clearBtn.addEventListener('click', () => {
           // The phrase being recognized is dropped at its source; see 'recognition:discarded'.
-          if (isListening) sendToBackground({ target: 'background', type: 'recognition:discard' });
+          if (isListening) {
+            endDiscard();
+            discardPending = setTimeout(endDiscard, DISCARD_ANSWER_MS);
+            sendToBackground({ target: 'background', type: 'recognition:discard' });
+          }
           discardTranscript();
           if (!activeField) closePopup();
         });
@@ -217,6 +225,12 @@ export default defineContentScript({
           // Closing is the user saying they are done with whatever is in here.
           discardTranscript();
           closePopup();
+        });
+        // Pressing on the popup must not take the selection and focus out of the rich editor
+        // being dictated into. The language select keeps its own mousedown to itself, so it
+        // still opens.
+        popupEl.addEventListener('mousedown', (e) => {
+          if (isListening && fieldWriter && activeField?.isContentEditable) e.preventDefault();
         });
         micSetupBtn.addEventListener('click', () => {
           browser.runtime
@@ -273,6 +287,11 @@ export default defineContentScript({
 
     function isKeepingPopup(): boolean {
       return isMounted && popupEl.hidden === false && hasUncopiedText();
+    }
+
+    function endDiscard() {
+      clearTimeout(discardPending);
+      discardPending = undefined;
     }
 
     function discardTranscript() {
@@ -522,6 +541,7 @@ export default defineContentScript({
       if (!hasUncopiedText()) discardTranscript();
       carried = hasUncopiedText() ? finalizedTranscript : '';
       dismissed = false;
+      endDiscard();
       // Bind a writer to this field for the session, so the interim tail can be rewritten
       // in place as the engine revises it rather than only landing when a segment finalizes.
       fieldWriter = writesToField() ? createFieldWriter(activeField) : null;
@@ -758,8 +778,16 @@ export default defineContentScript({
           // Guarded: a host editor that re-renders mid-write must not throw out of this
           // listener and take the whole dictation session down with it.
           try {
-            if (message.finalText) fieldWriter?.commit(message.finalText);
-            fieldWriter?.setInterim(message.interimText);
+            // Cleared or closed words still on their way are not typed, except to give the
+            // ones already showing in the field their final form (which can carry a last word
+            // not yet shown).
+            if (!discardPending && !dismissed) {
+              if (message.finalText) fieldWriter?.commit(message.finalText);
+              fieldWriter?.setInterim(message.interimText);
+            } else if (fieldWriter?.showsPhrase()) {
+              if (message.finalText) fieldWriter.commit(message.finalText);
+              else fieldWriter.setInterim(message.interimText);
+            }
           } catch (error) {
             console.warn('[voice-to-text] could not write into this field', error);
           }
@@ -773,6 +801,7 @@ export default defineContentScript({
             console.warn('[voice-to-text] could not write into this field', error);
           }
           // Also drops whatever of the phrase was still on its way to the popup.
+          endDiscard();
           discardTranscript();
           fieldWriter?.reset();
           break;
@@ -826,6 +855,7 @@ export default defineContentScript({
           }
           carried = '';
           dismissed = false;
+          endDiscard();
           fieldWriter?.reset();
           fieldWriter = null;
           // The user has gone into a password or card field, here or in another frame: leave
