@@ -121,7 +121,9 @@ here. Microphone access is not a manifest permission either; it uses the standar
   engine, which is not a trade anyone should make by accident. Elsewhere card fields are
   recognised by their `autocomplete="cc-…"` mark or their name, so a page that labels one
   only in visible text will still show the icon. Moving into such a field stops a dictation
-  that is already running, also one in another frame or tab.
+  that is already running, also one in another frame or tab. This is a safeguard, not a
+  guarantee: a password switched to visible text counts as an ordinary field, and fields
+  inside closed shadow roots or blank (`about:blank` / `srcdoc`) frames are not noticed.
 - **Navigating or reloading ends the session.** Dictation belongs to the page it started
   on, so leaving that page stops it and releases the microphone rather than carrying on
   invisibly.
@@ -156,7 +158,7 @@ here. Microphone access is not a manifest permission either; it uses the standar
 npm run dev        # dev build + live reload (Chrome)
 npm run build      # production build → .output/chrome-mv3
 npm run compile    # type-check only (tsc --noEmit)
-npm test           # unit tests for punctuation, spacing, result handling and writing into fields
+npm test           # unit tests for punctuation, spacing, results, writing into fields and skipped fields
 npm run zip        # package for distribution
 ```
 
