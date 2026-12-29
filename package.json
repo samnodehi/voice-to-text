@@ -2,7 +2,7 @@
   "name": "voice-to-text-extension",
   "description": "Free voice dictation in any text field, on any website — 19 languages, including Persian.",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "scripts": {
     "dev": "wxt",

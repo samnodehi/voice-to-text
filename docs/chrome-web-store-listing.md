@@ -46,6 +46,7 @@ FEATURES
 • Fully translated interface with right-to-left support for Persian and Arabic.
 • Keyboard shortcut (Ctrl+Shift+Y / Cmd+Shift+Y).
 • Turn dictation off on any site you like.
+• Stays off on password and payment-card fields, and on Iranian bank gateway pages.
 • Light, dark, and automatic themes.
 
 PRIVACY
@@ -77,7 +78,7 @@ Great for writing in Persian and other languages where typing is slower than spe
   | `offscreen` | Manifest V3 service workers cannot hold a live microphone stream. The extension uses an offscreen document to run `getUserMedia` and the Web Speech API for the duration of dictation. |
   | `storage` | Saves the user's own preferences (languages, theme, insertion mode, punctuation option, per-site on/off), locally with `chrome.storage.local`. No transcripts, no audio, and no data leaving the device. |
   | `activeTab` | The toolbar popup reads the active tab's hostname so the user can switch dictation off for that site. Granted only on user invocation, which is when that popup opens. |
-  | Content scripts on `<all_urls>` | The extension's whole purpose is dictating into any text field on any site, so its content script must be declared for all sites. It requests **no host permissions**. The script reads only the field being dictated into, locally, so it can insert text at the caret; nothing is collected, stored, or transmitted. |
+  | Content scripts on `<all_urls>` | The extension's whole purpose is dictating into any text field on any site, so its content script must be declared for all sites. It requests **no host permissions**. The script checks the focused field's attributes (type, name, id, autocomplete) and the site's address, so it can leave password and payment-card fields alone, and reads the text of the one field being dictated into so it can insert at the caret. All of this happens locally; nothing is collected, stored, or transmitted by the extension. |
   | Microphone (`getUserMedia`) | Required to capture the user's speech for transcription. Requested once during onboarding; the mic is active only while dictating. |
 
 - **Data usage disclosures:** The extension itself collects **no** user data — check "does
@@ -88,8 +89,8 @@ Great for writing in Persian and other languages where typing is slower than spe
   > Permissions" warning at submission. That permission has since been removed entirely — it
   > turned out never to have been needed (see research-notes § 17) — so the flag should not
   > reappear. The content script is still declared for all sites, which is inherent to the
-  > product; if a reviewer asks, point at the privacy policy: the only thing read is the
-  > field the user is dictating into, and nothing is transmitted. The only audio leaving the machine is what **Chrome's own**
+  > product; if a reviewer asks, point at the privacy policy: what is read is the field the
+  > user is dictating into and the attributes of the focused field, and none of it is transmitted. The only audio leaving the machine is what **Chrome's own**
   > Web Speech API sends to Google, exactly as for any website using that API.
 
 - **Privacy policy URL** (repo is public — paste this):
