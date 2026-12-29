@@ -643,6 +643,10 @@ export default defineContentScript({
             const focused = event.composedPath()[0];
             if (focused instanceof Element) watchShadowRoots(focused); // a root inside this one
             leaveForSensitiveField(focused);
+            // Nothing else announces a move between two fields of one shadow root.
+            if (!isListening && !isDisabledHere() && focused instanceof Element && isEditableField(focused)) {
+              setActiveField(focused);
+            }
           },
           true,
         );
@@ -863,6 +867,7 @@ export default defineContentScript({
           if (message.reason === 'sensitive-field' || isSensitiveField(deepActiveElement())) {
             pendingRestart = false;
             clearActiveField();
+            attachToFocusedField(); // the user may already be back in an ordinary field
           }
           // "Copy it from here" matters more than why the session ended.
           if (message.reason === 'superseded' && !held) {

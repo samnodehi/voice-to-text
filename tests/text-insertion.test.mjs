@@ -189,3 +189,58 @@ test('reset in the middle of a phrase keeps its words and appends what follows',
   writer.commit('فردا');
   assert.equal(field.value, 'سلام دوستان امروز هوا خوب فردا');
 });
+
+test('a rich editor whose caret cannot be read back keeps its phrases in order', () => {
+  // As in a shadow root: the caret is readable until the first insertion, then no longer.
+  const words = [];
+  let readable = true;
+  let at = 0;
+  const field = {
+    isConnected: true,
+    isContentEditable: true,
+    matches: () => false,
+    contains: (node) => node === field,
+    focus: () => {},
+  };
+  const range = () => ({
+    commonAncestorContainer: readable ? field : {},
+    endContainer: field,
+    endOffset: at,
+    cloneRange: () => range(),
+    startContainer: field,
+    startOffset: at,
+  });
+  const selection = {
+    rangeCount: 1,
+    getRangeAt: () => range(),
+    collapse: (_node, offset) => { at = offset; },
+    removeAllRanges: () => {},
+    addRange: (added) => { at = added.endOffset ?? words.length; },
+    modify: () => {},
+    toString: () => '',
+  };
+  globalThis.window = { getSelection: () => selection };
+  globalThis.document = {
+    body: {},
+    activeElement: field,
+    hasFocus: () => true,
+    addEventListener: () => {},
+    createRange: () => ({ selectNodeContents() {}, collapse() {}, setEnd() {}, toString: () => '' }),
+    execCommand: (_command, _ui, text) => {
+      words.splice(at, 0, text.trim());
+      at += 1;
+      readable = false;
+      return true;
+    },
+  };
+  globalThis.HTMLElement = class {};
+  try {
+    const writer = createFieldWriter(field);
+    for (const word of ['one', 'two', 'three']) writer.commit(word);
+    assert.deepEqual(words, ['one', 'two', 'three']);
+  } finally {
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.HTMLElement;
+  }
+});

@@ -105,7 +105,8 @@ let watchingSelection = false;
  * after a click elsewhere has taken the selection out of the editor. One listener per frame.
  */
 function trackCaret(field: HTMLElement) {
-  tracked = { field, caret: caretIn(field) };
+  // A restart in another language must not forget the caret of the same editor.
+  tracked = { field, caret: caretIn(field) ?? (tracked?.field === field ? tracked.caret : null) };
   if (watchingSelection || typeof document === 'undefined') return;
   watchingSelection = true;
   document.addEventListener('selectionchange', () => {
@@ -468,7 +469,12 @@ function createContentEditableWriter(field: HTMLElement): FieldWriter {
   let held = '';
   trackCaret(field);
   const flush = () => {
-    if (held && insertIntoContentEditable(field, held)) held = '';
+    if (held && insertIntoContentEditable(field, held)) {
+      held = '';
+      // Where the caret cannot be read back (some shadow-root editors), no older position
+      // may be kept: going back to it would put each phrase before the one before.
+      if (tracked?.field === field) tracked.caret = caretIn(field);
+    }
     return held;
   };
   return {
