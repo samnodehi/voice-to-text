@@ -1,9 +1,10 @@
 # Privacy Policy — Voice to Text
 
-_Last updated: 28 December 2026_
+_Last updated: 29 December 2026_
 
 Voice to Text is a browser extension that turns speech into text in the field you're
 typing in. This policy explains exactly what it does and does not do with your data.
+Where something depends on the version you have installed, it says so.
 
 ## Short version
 
@@ -37,9 +38,13 @@ never transmitted to us or anyone else, and is removed when you uninstall the ex
   text-insertion mode away from popup-only, uncopied popup-only text is replaced by your next
   dictation. Other text is replaced the next time you dictate on that page. All of it is gone
   once the page is reloaded or its tab is closed. If you navigate away and come back with
-  Back or Forward, the browser may restore the page with that text still in it. Pressing Clear
-  while dictation is still running does not always discard words that are still waiting to be
-  typed: they can be typed, or shown in the popup again, when dictation stops.
+  Back or Forward, the browser may restore the page with that text still in it. In version
+  0.1.4 and earlier, words you had already said can still be typed after you press Clear,
+  close the popup or switch the extension off for the site while dictation is running, and
+  after Clear they can also reappear in the popup. From version 0.1.5, all three discard
+  them. Words already showing in a field belong to that page: they stay there and, unless you
+  have typed or moved the cursor since, are given their final form, which can include a last
+  word you had already said.
 - Your dictated text is delivered into the field exactly as if you had typed it, which
   means the website you are typing on sees it the same way it sees anything you type.
 - Transcription is performed by your **browser's built-in Web Speech API**, not by us.
@@ -88,6 +93,23 @@ To be exact about what that script does on a page, it:
 
 The mic icon is not offered on password fields. (If a page's "show password" control turns
 the box into an ordinary text box, the extension treats it as one.)
+
+From version 0.1.5, dictation also stays off payment-card fields, and off every field of an
+Iranian bank gateway page (`shaparak.ir`; content that another site embeds in such a page is
+not covered): neither the mic icon nor the keyboard shortcut starts it there. Moving into a
+password field, or into a card field you type in (not a drop-down or month picker), also
+ends a dictation that is already running, including one in another frame or tab; what you
+said before moving is still transcribed. To recognise a card field, the script reads the
+`autocomplete`, `name` and `id` of the field you focus, on your device only, and nothing of
+them is stored or sent.
+
+This is a safeguard, not a guarantee. A card field is recognised only when the page marks it
+with a standard card `autocomplete` value or gives it one of the common card-number, expiry
+or security-code names; any other one (for example one called just `pan`, or described only
+by its on-screen label) is treated as an ordinary field. The extension also does not notice
+you moving into a field inside a closed shadow root, a blank (`about:blank` / `srcdoc`) or
+`data:` / `blob:` frame, the browser's own pages, the Web Store, or a tab that was already
+open when the extension was installed or updated (until you reload it).
 
 That is all. It does not look at the rest of the page, and nothing it reads is collected,
 stored, or sent anywhere — not to us, and not to anyone else.
