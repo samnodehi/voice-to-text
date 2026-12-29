@@ -32,7 +32,7 @@ export default defineBackground(() => {
     }
   });
 
-  browser.runtime.onMessage.addListener((message: unknown, sender) => {
+  browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (!isExtensionMessage(message)) return undefined;
 
     if (message.target === 'client') {
@@ -68,7 +68,13 @@ export default defineBackground(() => {
     const source = deriveSource(sender);
     if (!source) return undefined; // message didn't come from a context we can identify/trust
 
-    return relayToOffscreen(message, source);
+    // Answered through sendResponse: a returned promise only reaches the sender in Chrome
+    // 148+, and not yet in every one of those.
+    relayToOffscreen(message, source).then(sendResponse, (error) => {
+      console.warn('[voice-to-text/background] relay to offscreen failed', message.type, error);
+      sendResponse(undefined);
+    });
+    return true;
   });
 
   // Safety net: if the tab that owns the active session closes outright, the offscreen

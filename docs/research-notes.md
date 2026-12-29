@@ -815,3 +815,13 @@ finalِ خالی فقط وقتی نجات داده می‌شود که تنها �
 **روش آزمون با موتور واقعی بدون میکروفون:** در سند offscreen، `getUserMedia` با یک `MediaStreamDestination` جایگزین
 می‌شود که WAVِ ساختهٔ `System.Speech` را پخش می‌کند؛ موتور گوگل آن را مثل صدای میکروفون تشخیص می‌دهد (Chrome 159
 headless).
+
+---
+
+## ۲۴) پاسخ `background` به content script نباید به Promise تکیه کند (۲۹ دسامبر ۲۰۲۶)
+
+مستندات کروم ([Message passing](https://developer.chrome.com/docs/extensions/develop/concepts/messaging)): برگرداندنِ Promise
+از `runtime.onMessage` از Chrome 148 پشتیبانی می‌شود و «به‌تدریج» عرضه می‌شود. تا ۰.۱.۴ پاسخِ درخواستِ شروع همین‌طور
+فرستاده می‌شد؛ جایی که پشتیبانی نشود content script منبع نشست را نمی‌گیرد و همهٔ نتیجه‌ها را دور می‌ریزد. حالا
+`sendResponse` و `return true` استفاده می‌شود. کروم قدیمی در دسترس نبود: با یک `chrome` ساختگی که Promise برگشتی را
+نادیده می‌گیرد، ساختِ ۰.۱.۴ پاسخی نداد و ساختِ تازه منبع نشست را برگرداند.
