@@ -117,7 +117,7 @@ Great for writing in Persian and other languages where typing is slower than spe
 ## Submission checklist
 
 Released so far: **0.1.0** on 10 July 2026, **0.1.1** on 12 September 2026, **0.1.2** on
-13 September 2026, **0.1.4** (which includes 0.1.3) in December 2026. The developer account, screenshots, promo tiles and privacy policy are
+13 September 2026, **0.1.4** (which includes 0.1.3) and **0.1.5** in December 2026. The developer account, screenshots, promo tiles and privacy policy are
 all in place and are reused by every update.
 
 For each update, in order:
